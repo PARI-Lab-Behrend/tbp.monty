@@ -12,7 +12,7 @@ split into two regimes:
 A good texture metric is one where the within-object distances are small and the
 across-object distances are large (little overlap), so this plot is the tool for
 calibrating the ``ltp`` tolerance/weight (see
-``LTP_BRANCH_COMPARISON_ANALYSIS.md`` section 4b).
+``docs/ltp/LTP_EXPERIMENTAL_PROTOCOL.md`` section 6).
 
 For each metric the script sweeps the tolerance and prints the feature evidence
 Monty would actually accumulate at each one -- the mean evidence a same-object

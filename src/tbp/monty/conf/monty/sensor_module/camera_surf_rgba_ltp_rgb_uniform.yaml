@@ -8,7 +8,7 @@
 # Feature dimension and content differ from the grayscale `ltp`, and the feature has
 # a different name, so a model pretrained with one cannot be matched against
 # observations from the other. Pair with a learning module that declares an
-# `ltp_rgb` weight/tolerance (e.g. evidence_1lm_nn5_dod0025_ltp_rgb).
+# `ltp_rgb` weight/tolerance (e.g. evidence_1lm_nn5_dod0025_ltp_rgb_w2).
 
 sensor_module_0:
   _target_: tbp.monty.frameworks.models.sensor_modules.CameraSM

@@ -37,7 +37,10 @@ computes a **difference**:
 
 - numeric (e.g. curvature): `|observed - stored|`
 - circular (hue): wrapped angular distance
-- histogram (`ltp`): a distance metric (chi-square or Hellinger)
+- histogram (`ltp`, `ltp_rgb`, `ltp_hsv`): the **Hellinger** distance, bounded in
+  `[0, 1]` (0 = identical, 1 = no overlap). A multi-channel histogram (`ltp_rgb`,
+  `ltp_hsv`) is scored as one concatenated histogram, which works out to the
+  root-mean-square of the per-channel distances.
 
 Then **tolerance** converts that raw difference into a per-feature score in
 `[0, 1]` (`calculator.py`, near the end of `calculate`):
@@ -58,9 +61,10 @@ feature:
 A *small* tolerance = strict ("only near-identical values count"). A *large*
 tolerance = permissive ("even pretty different values still score high").
 
-This is why a baseline `ltp` tolerance of 20 was broken: every node's chi-square
-distance was below 20, so every node scored ~1.0 -- the feature could never say
-"no."
+Historical example of a broken tolerance: an early configuration scored `ltp` with an
+unbounded chi-square distance and a tolerance of 20. Nearly every node's distance was
+below 20, so every node scored ~1.0 and the feature could never say "no." That is why
+matching now uses the bounded Hellinger distance, where a tolerance has a fixed scale.
 
 ---
 
@@ -74,11 +78,19 @@ them into a *single* feature-evidence number via a **weighted average**
 feature_evidence = sum(weight_i * score_i) / sum(weight_i)      # still in [0, 1]
 ```
 
-Weight is **relative importance**. With `hsv ~ 1`, `curvature ~ 1`, `ltp = 20`, the
-average is dominated by the `ltp` score -- texture effectively *decides* the
-feature evidence, and the others just nudge it. With `ltp = 1` (the old default),
-texture was one equal voice among several, so a great texture match couldn't move
-the needle much.
+Weight is **relative importance**. A histogram counts as *one* feature however many
+bins it has: all its bins share one distance and together carry the configured
+weight. In the current configs `ltp` (or `ltp_rgb` / `ltp_hsv`) has weight 2.0 next to
+log curvatures at 1.0 each, so texture is the largest single voice without drowning
+out the rest. Many arms also zero the HSV weight (`hsv: [0, 0, 0]`) so that texture
+is the only non-geometric signal; an omitted key would fall back to weight 1, so it
+has to be zeroed explicitly.
+
+**Reliability gate.** For grayscale `ltp` only, the weight is forced to 0 *for a single
+observation* when the patch is dark (mean intensity < 60), saturated (mean > 230) or
+nearly flat (variance < 400) -- regimes where the pattern is mostly sensor noise. The
+sensor module reports those statistics as `ltp_pixel_stats`. `ltp_rgb` and `ltp_hsv`
+are not gated. If every weight ends up 0, the node gets zero feature evidence.
 
 > Key intuition: **tolerance decides whether a feature matches; weight decides how
 > much that match counts** toward the node's overall feature score.
@@ -142,10 +154,11 @@ accumulating vote, not a single comparison.
 Recognition is declared when the **most-likely hypothesis's object** stands out
 from the others by more than `x_percent_threshold` (a confidence margin).
 
-On the reskinned balls, the geometry of all 4 baseballs is identical, so pose
-evidence is the *same* for all of them -- the *only* thing that can create that
-separating margin is the texture (`ltp`) feature. That's precisely why the
-weight/tolerance on `ltp` is the whole game for this experiment.
+Within a same-geometry group -- the four reskinned baseballs in retextured YCB, or the
+four ottomans / four benches in the 3DCoMPaT++ set -- the mesh is identical, so pose
+evidence is the *same* for every member. The *only* thing that can create that
+separating margin is the texture feature. That is precisely why the
+texture weight and tolerance are the whole game for these objects.
 
 ---
 
@@ -153,12 +166,16 @@ weight/tolerance on `ltp` is the whole game for this experiment.
 
 | Parameter            | Controls                                | Symptom if wrong                                                                                   |
 |----------------------|-----------------------------------------|----------------------------------------------------------------------------------------------------|
-| **tolerance** (`ltp`)| width of the texture match window       | too large (20) -> every texture "matches" -> no discrimination. too small -> correct textures score 0 -> no evidence at all |
-| **weight** (`ltp`)   | texture's share of the feature evidence | too small (1) -> texture can't influence the outcome; correct/wrong balls tie                      |
+| **tolerance** (`ltp`)| width of the texture match window       | too large -> every texture "matches" -> no discrimination. too small -> correct textures score 0 -> no evidence at all |
+| **weight** (`ltp`)   | texture's share of the feature evidence | too small -> texture can't influence the outcome; same-geometry objects tie                        |
 
-Measured chi-square distances for the stored 72-bin `ltp` histograms (within-texture
-median 0.20 vs wrong-texture median 0.95; see `LTP_BRANCH_COMPARISON_ANALYSIS.md`
-section 4b) are exactly what let us set tolerance ~ 0.5: wide enough that a true
-match (0.20 -> score 0.6) survives, narrow enough that a wrong texture
-(0.95 -> score 0) is rejected -- and weight 20 makes that score actually decide the
-match.
+Current operating points (Hellinger distance, weight 2.0 throughout):
+
+| Feature | Tolerance | Source |
+|---|---|---|
+| `ltp` | 0.50 | `evidence_1lm_nn5_dod0025_ltp{,_hsv,_nohsv}.yaml` (`_ltp_t040` is a 0.40 sweep point) |
+| `ltp_rgb` | 0.23 | `evidence_1lm_nn5_dod0025_ltp_rgb_w2{,_hsv}.yaml` (`_ltp_rgb_t050` is a 0.50 variant used by the retextured-YCB RGB arm) |
+| `ltp_hsv` | 0.23 | `evidence_1lm_nn5_dod0025_ltp_hsvchan.yaml` (borrowed from `ltp_rgb`, not recalibrated) |
+
+Tolerances are calibrated from the measured within-object vs across-object distance
+distributions of the stored histograms; see `LTP_EXPERIMENTAL_PROTOCOL.md` §6.

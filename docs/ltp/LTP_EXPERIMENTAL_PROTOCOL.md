@@ -1,14 +1,20 @@
 # LTP Texture Experiments: Experimental Protocol
 
-The protocol for the Local Ternary Pattern (LTP) texture-feature experiments on the
-`bica-exp` branch: what is being tested, how the object models are trained, how
-recognition is evaluated, how LTP enters the matching decision, and which conditions
-are swept.
+The protocol for the Local Ternary Pattern (LTP) texture-feature experiments: what is
+being tested, how the object models are trained, how recognition is evaluated, how LTP
+enters the matching decision, and which conditions are swept.
+
+Two studies share this protocol:
+
+- **BICA study** (grayscale `ltp` on retextured YCB). Archived in full -- configs,
+  analysis, paper source, and the original chi-square vs Hellinger branch analysis --
+  on the `bica-exp` branch.
+- **Journal follow-up** (this branch, `journal-rgb-ltp`): per-channel color texture
+  (`ltp_rgb`, `ltp_hsv`) and a second dataset, 3DCoMPaT++.
 
 Companion documents: `EVIDENCE_ACCUMULATION.md` (how tolerance/weight enter the
-evidence computation), `LTP_BRANCH_COMPARISON_ANALYSIS.md` (why the original
-chi-square configuration failed and how the tolerance was calibrated),
-`3DCOMPAT_EXPERIMENTS.md` (the 3DCoMPaT++ dataset pipeline).
+evidence computation), `3DCOMPAT_EXPERIMENTS.md` (the 3DCoMPaT++ dataset pipeline and
+its failure modes).
 
 ---
 
@@ -29,9 +35,17 @@ must come from texture.
 | Reskinned softballs | `softball`, `blotchy_softball`, `woven_softball`, `zigzagged_softball` | Same |
 | Distinct controls | `mug`, `bowl`, `banana` | Verify the rest of the pipeline still works |
 
-**Secondary — 3DCoMPaT++**: vase and jug in four material compositions each, plus
-planter, stool, basket. Same shape-constant / material-varying design on a different
-dataset. See `3DCOMPAT_EXPERIMENTS.md`.
+**Secondary — 3DCoMPaT++** (`$MONTY_DATA/compat3d_ltp`), 11 objects, same design:
+
+| Group | Objects | Role |
+|---|---|---|
+| Ottomans (one geometry, four leathers) | `ottoman_000_leather{00,03,09,16}` | Texture is the only discriminator |
+| Benches (one geometry, four woods) | `bench_000_wood{10,04,33,44}` | Same |
+| Distinct controls | `chair_000_regression`, `table_002_regression`, `boat_000_regression` | Pipeline check |
+
+See `3DCOMPAT_EXPERIMENTS.md` for how the dataset is built. (An earlier vase/jug set,
+`compat3d_habitat`, is still configured for the distant-agent experiments described
+there, but no RGB-LTP arm uses it.)
 
 ## 3. Sensing and the LTP feature
 
@@ -39,20 +53,42 @@ Habitat **surface agent** (a distant-agent variant exists for the same objects),
 64×64 patch sensor at zoom 10 and a 64×64 view-finder.
 
 `CameraSM` emits, per observation: pose vectors (surface normal + curvature
-directions), HSV, principal curvatures (raw and log), and the `ltp` histogram.
+directions), HSV, principal curvatures (raw and log), and one texture histogram:
+`ltp`, `ltp_rgb` or `ltp_hsv`, depending on the sensor-module config.
 
 LTP extraction (`utils/sensor_processing.py`), following the split formulation of
 Tan & Triggs:
 
 - positive codes: neighbor ≥ center + 5; negative codes: neighbor ≤ center − 5
-  (8 neighbors, radius 1, on the 0–255 grayscale patch)
-- each code map is passed through **ROR rotation-invariant encoding**
-- the two histograms are concatenated and L1-normalized → **72 bins**
+  (8 neighbors, radius 1, on a 0–255 channel)
+- each code map is encoded rotation-invariantly, by one of two schemes:
+  - **`ror`** (rotate-to-minimum): every 8-bit pattern is replaced by its smallest
+    circular rotation → 36 classes per sign → **72 bins**. Used by the BICA configs
+    (`camera_surf_rgba_ltp`).
+  - **`uniform`**: ROR, then every pattern with more than two 0/1 transitions is
+    lumped into one "non-uniform" bin → 10 classes per sign → **20 bins**. Used by
+    all journal-study arms (`*_uniform` sensor modules).
+- the two histograms are concatenated and L1-normalized
 - only **on-object pixels** contribute to the histogram
 
-The sensor module additionally reports `ltp_pixel_stats` (patch mean intensity and
-variance). This is metadata about the observation, not a matched feature; the matching
-step uses it to decide whether to trust the texture signal (§5).
+The three texture features differ only in which channels are histogrammed:
+
+| Feature | Channels | Bins (`uniform`) |
+|---|---|---|
+| `ltp` | grayscale | 20 |
+| `ltp_rgb` | R, G, B, each separately | 3 × 20 = 60 |
+| `ltp_hsv` | H, S, V, each separately | 3 × 20 = 60 |
+
+Each channel keeps its own normalization. In `ltp_hsv` the hue channel gets two
+corrections by default: hue differences are wrapped around the color circle (so red
+at 250 → 5 is a step of +10, not −245), and each pixel's hue vote is weighted by its
+saturation (hue is meaningless on gray pixels). `hue_handling: linear` and
+`hue_saturation_weighting: false` switch both off
+(`camera_surf_rgba_ltp_hsvchan_linear_uniform`).
+
+For grayscale `ltp` only, the sensor module also reports `ltp_pixel_stats` (patch
+mean intensity and variance). This is metadata about the observation, not a matched
+feature; the matching step uses it to decide whether to trust the texture signal (§5).
 
 ---
 
@@ -75,7 +111,7 @@ directions with a bias that decays after 32 steps, and takes at least 8 general 
 12 heading steps before changing course.
 
 **Each step** yields a feature dict at a 3D location (pose vectors, HSV, curvatures,
-72-bin LTP histogram) which goes into the LM's buffer.
+texture histogram) which goes into the LM's buffer.
 
 **Step budget.** `num_exploratory_steps: 1000` is the *length* of the exploration
 phase, not a ceiling on it: `min_steps` returns it for the exploratory step type, and
@@ -123,13 +159,14 @@ epochs *extend* the same graph (`_extend_graph`), so all 14 views accumulate int
 model per object. Seed 42, `min_train_steps: 3`.
 
 **Output.** 11 graphs in
-`$MONTY_MODELS/my_trained_models/surf_pre_training_11retextured_obj_ltp/pretrained/model.pt`,
-each a point cloud of nodes carrying (location, pose vectors, HSV, curvatures, LTP
+`$MONTY_MODELS/my_trained_models/<run_name>/pretrained/model.pt` (e.g.
+`surf_pre_training_11retextured_obj_ltp`, `surf_pre_training_3dcompat_ltp_rgb`), each
+a point cloud of nodes carrying (location, pose vectors, HSV, curvatures, texture
 histogram).
 
 **Which conditions need their own training run.** Anything that changes *what gets
-stored in the nodes* — LTP encoding (ROR / uniform / multi-scale), grayscale vs
-per-channel `ltp_rgb`, on-object masking, ambient vs default lighting — requires
+stored in the nodes* — LTP encoding (ROR / uniform), grayscale vs
+per-channel `ltp_rgb` / `ltp_hsv`, hue handling, on-object masking, ambient vs default lighting — requires
 re-running pretraining, because the stored histograms themselves change. Anything that
 only changes *how stored histograms are compared* — distance metric, tolerance, feature
 weight — is an eval-time knob and reuses a single pretrained model. This is why the
@@ -172,26 +209,30 @@ across the trajectory: the correct object/pose keeps collecting positive increme
 while wrong ones stall as soon as geometry or texture stops agreeing. (Full derivation
 in `EVIDENCE_ACCUMULATION.md`.)
 
-**The LTP term.** Its distance is the **Hellinger** distance between the two 72-bin
-histograms — bounded in [0, 1], which replaced the original unbounded, asymmetric
-chi-square. Current operating point:
+**The LTP term.** Its distance is the **Hellinger** distance between the stored and
+observed histograms — bounded in [0, 1], which replaced the original unbounded,
+asymmetric chi-square. Current operating points:
 
 | Feature | Weight | Tolerance |
 |---|---|---|
 | `ltp` | 2.0 | 0.50 |
-| `hsv` | [2, 0.5, 0.5] | [0.1, 0.2, 0.2] |
+| `ltp_rgb` | 2.0 | 0.23 |
+| `ltp_hsv` | 2.0 | 0.23 (borrowed from `ltp_rgb`, not recalibrated) |
+| `hsv` | [2, 0.5, 0.5], or [0, 0, 0] in texture-only arms | [0.1, 0.2, 0.2] |
 | `pose_vectors` | 1, 1, 1 | — |
 | `principal_curvatures_log` | 1, 1 | 1, 1 |
 
-A **reliability gate** forces the LTP weight to 0 *for that observation* when the patch
+A **reliability gate** (grayscale `ltp` only) forces the LTP weight to 0 *for that
+observation* when the patch
 is dark (mean intensity < 60), saturated (mean > 230), or nearly uniform (variance
 < 400) — regimes where the texture signal is dominated by sensor noise.
 
-**Why LTP is the whole game here.** For the eight reskinned balls, pose evidence is by
-construction *identical* across the four members of a group: the geometry is the same
-mesh. The only term that can separate them is the LTP histogram distance. This is why
-weight 0 (the `w0` config) is the meaningful control — it reduces the model to
-geometry-only and should collapse the ball groups.
+**Why LTP is the whole game here.** For the eight same-geometry objects in either
+dataset, pose evidence is by construction *identical* across the four members of a
+group: the geometry is the same mesh. The only terms that can separate them are
+texture and color. This is why the no-texture arm is the meaningful control — it
+reduces the model to geometry-only and should collapse the groups
+(`ablgrid_*_neither`, `randrot_3dcompat_ltp_none`).
 
 **Deciding a match.** `_threshold_possible_matches` sums evidence per object and keeps
 every object within `x_percent_threshold` (20%) of the maximum:
@@ -211,10 +252,11 @@ trajectory is not a passive scan — the model steers the sensor toward location
 expects to be discriminative.
 
 **The key asymmetry to keep in mind:** training sees 14 fixed rotations *and is given
-the labels*; evaluation sees unseen random rotations and gets nothing. That gap is what
-makes the rotation-invariant (ROR) encoding load-bearing — a rotation-variant `uniform`
-encoding stores histograms that are only valid at the training viewpoints, which is
-exactly what the ROR-vs-uniform ablation tests.
+the labels*; evaluation sees unseen random rotations and gets nothing. That gap is why
+the encoding must be rotation-invariant: a histogram that depended on patch
+orientation would only be valid at the training viewpoints. Both `ror` and `uniform`
+are rotation-invariant; the ROR-vs-uniform ablation tests histogram granularity
+(72 vs 20 bins), not invariance.
 
 ---
 
@@ -222,10 +264,15 @@ exactly what the ROR-vs-uniform ablation tests.
 
 The tolerance is not guessed. `MontyLTPDistanceExperiment` (`plot_ltp_distances*`)
 loads a pretrained model and measures the **within-object** vs **across-object**
-histogram-distance distributions under each candidate metric (chi-square, Hellinger,
-plus L1/L2/intersection/Bhattacharyya/correlation/KL/Jensen-Shannon for comparison; the
-chi-square and Hellinger implementations are the *actual* Monty matching functions, so
-the plotted distances are exactly what Monty computes).
+histogram-distance distributions under each candidate metric (Hellinger, plus
+chi-square, L1/L2/intersection/Bhattacharyya/correlation/KL/Jensen-Shannon for
+comparison). The Hellinger implementation is the one Monty matches with, so its
+plotted distances are exactly what Monty computes.
+
+Only the grayscale `ltp` tolerance (0.50) was calibrated this way, on the BICA model.
+The `ltp_rgb` / `ltp_hsv` tolerance (0.23) has not been recalibrated against the
+journal models; pooling three channels changes the distance distribution, and hue
+behaves differently from R/G/B.
 
 Because feature evidence is non-negative and additive, a mismatching node is never
 *penalized* — all of LTP's discriminative work is done by the **gap** between the
@@ -240,15 +287,31 @@ too-tight values that clip correct-object nodes to zero).
 
 | Axis | Values | Retrain needed? |
 |---|---|---|
-| Distance metric | chi-square (original) vs Hellinger | No |
-| Tolerance | chi-square {0.1, 0.3, 0.5, 1, 2}; Hellinger {0.03 … 0.50} | No |
-| LTP weight | {0, 1, 2, 5, 20} — **weight 0 = no-texture control** | No |
-| Encoding | ROR (rotation-invariant) vs `uniform` (rotation-variant); multi-scale radii 1/2/3 | **Yes** |
-| Color | grayscale `ltp` (72 bins) vs per-channel `ltp_rgb` (3 × 72 bins) | **Yes** |
+| Distance metric | chi-square (original, BICA only) vs Hellinger | No |
+| Tolerance | Hellinger {0.03 … 0.50} (BICA); 0.23 for `ltp_rgb` / `ltp_hsv` | No |
+| LTP weight | {0, 1, 2, 5, 20} (BICA); 2.0 in the journal arms — **weight 0 = no-texture control** | No |
+| HSV point feature | on ([2, 0.5, 0.5]) vs off ([0, 0, 0]) | No |
+| Encoding | `ror` (72 bins) vs `uniform` (20 bins), both rotation-invariant; multi-scale radii 1/2/3 on `bica-exp` only | **Yes** |
+| Color texture | grayscale `ltp` vs per-channel `ltp_rgb` vs `ltp_hsv` | **Yes** |
+| Hue handling (`ltp_hsv`) | circular + saturation-weighted vs linear | **Yes** |
 | On-object masking | masked vs unmasked histograms | **Yes** |
 | Illumination | default Habitat lighting vs `AMBIENT_LIGHTS` | **Yes** |
 | Agent | surface vs distant | **Yes** |
-| Dataset | retextured YCB vs 3DCoMPaT++ | **Yes** |
+| Dataset | retextured YCB vs 3DCoMPaT++ (`compat3d_ltp`) | **Yes** |
+
+The journal-study 3DCoMPaT++ arms (all surface agent, `uniform` encoding, 11 objects ×
+10 random rotations):
+
+| Texture feature | HSV point feature | Eval config | Pretrained model |
+|---|---|---|---|
+| none | off | `randrot_3dcompat_ltp_none` | `surf_pre_training_3dcompat_ltp_gray` |
+| none | on | `randrot_3dcompat_ltp_hsv` | `surf_pre_training_3dcompat_ltp_gray` |
+| `ltp` | off | `randrot_3dcompat_ltp_gray` | `surf_pre_training_3dcompat_ltp_gray` |
+| `ltp_rgb` | off | `randrot_3dcompat_ltp_rgb` | `surf_pre_training_3dcompat_ltp_rgb` |
+| `ltp_rgb` | on | `randrot_3dcompat_ltp_rgb_hsv` | `surf_pre_training_3dcompat_ltp_rgb` |
+| `ltp_hsv` (circular hue) | off | `randrot_3dcompat_ltp_hsvchan` | `surf_pre_training_3dcompat_ltp_hsvchan` |
+
+The linear-hue `ltp_hsv` sensor module exists, but no experiment uses it yet.
 
 ---
 
@@ -268,8 +331,9 @@ discriminative but *weak* shows up as `correct_mlh` rather than `correct`. Also 
 mean steps to convergence and mean rotation error. `scripts/compare_eval_runs.py`
 tabulates these across runs; everything is mirrored to wandb.
 
-The headline contrast is accuracy on the **eight same-geometry reskins** versus the
-**three distinct controls**, since only the former isolates the texture feature.
+The headline contrast is accuracy on the **eight same-geometry objects** (reskinned
+balls, or ottomans + benches) versus the **three distinct controls**, since only the
+former isolates the texture feature.
 
 ---
 
@@ -279,14 +343,18 @@ The headline contrast is accuracy on the **eight same-geometry reskins** versus 
 conda activate tbp.monty
 cd ~/Projects/tbp.monty
 
-# Train (once per sensing condition)
+# Retextured YCB: train (once per sensing condition), then evaluate
 python run.py experiment=surf_pre_training_11retextured_obj_ltp
-
-# Evaluate (reuses the pretrained model across matching-knob conditions)
 python run.py experiment=randrot_11retexturedobj_surf_agent_ltp
 
-# Calibrate the tolerance against the stored histograms
-python run.py experiment=plot_ltp_distances_surf
+# 3DCoMPaT++: three pretraining runs back all six eval arms (table in §7)
+python run.py experiment=surf_pre_training_3dcompat_ltp_gray
+python run.py experiment=surf_pre_training_3dcompat_ltp_rgb
+python run.py experiment=surf_pre_training_3dcompat_ltp_hsvchan
+python run.py experiment=randrot_3dcompat_ltp_rgb   # ...and the other randrot_3dcompat_ltp_* arms
+
+# Calibrate the tolerance against the stored histograms (BICA multiscale model; see §10)
+python run.py experiment=plot_ltp_distances_surf_multiscale
 
 # Compare runs
 python scripts/compare_eval_runs.py <results_dir> [<results_dir> ...]
@@ -304,5 +372,9 @@ anything it composes), regenerate with
   config sets tolerance 0.50 and weight 2.0. Currently consistent, but the name will not
   track a retune.
 - `amb_randrot_11retexturedobj_surf_agent_ltp.yaml` has `run_name: ..._t018` while
-  composing the same tolerance-0.50 LM config — the filename encodes a tolerance it is
+  composing the same tolerance-0.50 LM config — the run name encodes a tolerance it is
   not actually using.
+- The only calibration config, `plot_ltp_distances_surf_multiscale.yaml`, loads the
+  BICA multiscale grayscale model (whose pretraining config lives on `bica-exp`). There
+  is no calibration config for an RGB/HSV model yet; one is needed (with `feature:
+  ltp_rgb` or `ltp_hsv`) to calibrate the 0.23 tolerance.
