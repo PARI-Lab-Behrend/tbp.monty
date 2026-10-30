@@ -1,0 +1,1121 @@
+%% Manuscript for Cognitive Systems Research, special issue
+%% "Embodied Agency: Architectures for Grounded Autonomous Agents" (article type "VSI: EA").
+%% Built on the Elsevier elsarticle template (elsarticle-template-harv.tex).
+%% Source of every number: docs/ltp/JOURNAL_PAPER_SYNTHESIS.md and the CSVs in docs/ltp/results/.
+%%
+%% Compile: generate elsarticle.cls once with `latex elsarticle.ins`, then
+%%   pdflatex main && bibtex main && pdflatex main && pdflatex main
+%%
+%% Open items before submission are marked with \todo{...} (rendered in red) and
+%% "TODO" comments; remove the \todo definition below to check none remain.
+
+\documentclass[preprint,review,12pt,authoryear]{elsarticle}
+
+%% For review, double line spacing:
+%% \documentclass[preprint,review,12pt,authoryear]{elsarticle}
+
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{pifont}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\tickm}{\ding{52}}
+\newcommand{\cross}{\ding{56}}
+\newcommand{\feat}[1]{\texttt{#1}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\journal{Cognitive Systems Research}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Color texture codes for a sensorimotor agent: Local Ternary Patterns in the Monty cortical-column architecture}
+
+%% TODO: confirm the author list for the journal version (the BICA co-authors,
+%% Tristan C. Weldon and Rocco A. Leporace, contributed to the conference paper).
+\author{Pulin Agrawal\corref{cor1}}
+\ead{pagrawal@psu.edu}
+\cortext[cor1]{Corresponding author.}
+
+\affiliation{organization={The Pennsylvania State University, The Behrend College},
+            city={Erie},
+            state={PA},
+            country={USA}}
+
+\begin{abstract}
+An embodied agent that recognizes objects by moving a small sensor over them learns what it can from each fixation. Monty, the sensorimotor recognition system of the Thousand Brains Project, senses surface shape well, but its only color feature is the hue, saturation and value of the single center pixel of its sensor patch, so it confuses objects that share a shape and differ in material.  We add a color Local Ternary Pattern (LTP) histogram to Monty's sensor module: a count, over the patch, of which neighbors of each pixel are brighter or darker than it by a fixed threshold, computed separately on the red, green and blue channels. We evaluate it on two new benchmarks built from 3DCoMPaT++: 50 objects made of 10 shapes in 5 materials each, and 60 ordinary multi-material objects.  Adding color LTP raises recognition accuracy on the same-shape set from 87\% to 96\% under ambient light and from 84\% to 89\% under strong directional light, with no accuracy loss on ordinary objects. It is more accurate than a contrast-preserving Gabor filter feature calibrated by the same procedure (by 5--6 points), costs 4.3 times less per patch, and needs 11--37\% less model time per episode. It does not make recognition faster than Monty's default: step counts barely change and wall time rises. The advantage survives geometric sensor noise but not camera pixel noise close to the LTP threshold, and it shrinks under strong shading; both weaknesses trace to the feature's fixed intensity threshold. The work shows what a single fixation of a cheap, training-free local feature can add to the evidence an embodied agent accumulates, and where such a feature breaks.
+\end{abstract}
+
+\begin{highlights}
+\item Color texture codes let a sensorimotor agent tell same-shape objects apart
+\item Color LTP lifts accuracy from 87\% to 96\% on 50 same-shape objects
+\item More accurate than a Gabor feature at 4.3x lower cost per patch
+\item Robust to geometric noise; camera pixel noise near its threshold breaks it
+\item Two 3DCoMPaT++ benchmarks separate material from shape for embodied agents
+\end{highlights}
+
+\begin{keyword}
+cognitive architectures \sep BICA \sep embodied cognition \sep Thousand Brains Project \sep Monty \sep local ternary patterns \sep texture \sep sensorimotor object recognition
+\end{keyword}
+
+\end{frontmatter}
+
+%% \linenumbers
+
+%% ---------------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+\citet{franklin1996agent} define an autonomous agent as ``a system situated within and a part of an environment that senses that environment and acts on it, over time, in pursuit of its own agenda and so as to effect what it senses in the future''. Object recognition, as most computer vision systems perform it, meets only few of these clauses: a model receives one image and returns a label. Recognition by an embodied agent would all of them. The agent places a sensor somewhere on an object, takes in a small piece of it, decides where to look next, and repeats until it is confident. What it senses next depends on how it acted, and the answer emerges over time rather than from a single input \citep{paolo2024position,kugele2023embodied}.
+
+Monty \citep{tbp2026monty}, the reference implementation of the Thousand Brains Project \citep{clay2024tbp}, is such an agent. It is a cognitive architecture loosely modeled on cortical columns \citep{mountcastle1997columnar,hawkins2021thousand}: sensor modules turn raw input into features tagged with the sensor's location and orientation, and learning modules store those ``features at poses'' in an object-centric graph and, at recognition time, accumulate evidence for every (object, pose) hypothesis as the sensor moves. Monty learns new objects without retraining the ones it knows and has been shown to recognize objects and their poses robustly from a few observations \citep{leadholm2026thousand}.
+
+An earlier work \citep{agrawal2026bica}, added a grayscale texture feature to Monty's sensor module, a histogram of split Local Ternary Patterns (LTP; defined in Section~\ref{sec:bg-ltp}), and reported higher accuracy and fewer steps to recognition on two small datasets. That study left several questions open. It used grayscale texture only; it tested on the YCB objects \citep{calli2015ycb}, whose shapes already separate almost all objects, and on 11 objects built from two retextured shapes; it compared LTP with no other texture feature; it did not measure computational cost; and it did not test sensor noise or a change in the patch's footprint.
+
+This paper answers those questions. Its contributions are:
+
+\begin{enumerate}
+\item \textbf{A color texture feature for a sensorimotor embodied object recognition.} We compute
+LTP on the red, green and blue channels of Monty's sensor patch (feature
+\feat{ltp\_rgb}, 60 values), chosen over an HSV-channel variant by a decision rule
+fixed before the comparison, and integrate it with Monty's evidence accumulation
+without pre-training.
+\item \textbf{Two benchmarks that separate material from shape.} 3DC-Texture
+contains 50 objects (10 shapes, each in 5 materials of one family); 3DC-Mixed
+contains 60 ordinary multi-material objects from 28 classes. Both are built by
+recipe from 3DCoMPaT++ \citep{slim2025compatpp}, with documented shape selection
+and a measurement of how much surface one sensor patch covers.
+\item \textbf{An accuracy and cost comparison with Gabor features}, the classical
+alternative, under an identical calibration procedure: accuracy, cost per patch,
+per step and per episode.
+\item \textbf{A robustness map with a mechanism.} We test directional lighting,
+camera pixel noise and geometric noise separately, a mismatch between training
+and test footprint, the LTP threshold and the LTP encoding, and trace both
+weaknesses we find to one design choice.
+\end{enumerate}
+
+Together, these contributions show that what an embodied agent senses at each
+fixation matters and changes where it decides to look next, which ultimately
+affects its ability to recognize objects. Because Monty keeps what a sensor
+reports separate from how evidence is accumulated and how the sensor moves,
+a richer local feature can be added without retraining and without changing 
+the rest of the agent. We see this as a step toward sensorimotor agents whose 
+object models bind shape and material at every location they visit, and whose
+sensor modules can be extended one feature at a time as their environments demand.
+
+%% ---------------------------------------------------------------------------
+\section{Background}
+\label{sec:background}
+
+\subsection{The Thousand Brains Theory and Monty}
+\label{sec:bg-monty}
+
+The Thousand Brains Theory \citep{hawkins2017theory,hawkins2019framework,hawkins2021thousand}
+starts from Mountcastle's proposal that the neocortex repeats one circuit, the
+cortical column, throughout \citep{mountcastle1997columnar}. It holds that every
+column learns complete models of objects in object-centric reference frames,
+using mechanisms like the grid cells that map an animal's environment
+\citep{hafting2005grid}. A column learns by relating what its sensor patch
+senses to where that patch is on the object, and columns that sense the same
+object from different places reach a consensus by voting.
+
+Monty implements these ideas as software \citep{clay2024tbp,tbp2026monty}. A
+\emph{sensor module} receives raw input from one sensor and emits features
+together with the sensor's pose (its location and orientation in space). Monty
+distinguishes \emph{morphological} features, which describe shape (surface
+normal, principal curvature directions and magnitudes), from
+\emph{non-morphological} features, which describe appearance (by default, the
+center-pixel HSV). Modules exchange these messages in a common format, the
+Cortical Messaging Protocol. A \emph{learning module} stores, for each known
+object, a graph whose nodes are locations on the object with the features
+sensed there. A \emph{motor system} decides where the sensor goes next.
+
+\subsection{Recognition as evidence accumulation}
+\label{sec:bg-evidence}
+
+We use Monty's evidence-based graph learning module \citep{leadholm2026thousand}.
+At the start of an episode it builds a set of hypotheses, each an object and a
+pose of that object consistent with the first observation. At every step the
+sensor moves, the module displaces every hypothesis by the sensor's movement,
+looks up the stored nodes near the predicted location in that hypothesis's
+graph, and compares the observed features with the stored ones. A
+non-morphological feature $f$ with distance $d_f$ between observed and stored
+value contributes evidence
+\begin{equation}
+e_f = w_f \, \max\!\left(0,\; 1 - \frac{d_f}{\tau_f}\right),
+\label{eq:evidence}
+\end{equation}
+where $\tau_f$ is the feature's \emph{tolerance} (the distance at which it stops
+contributing) and $w_f$ its weight. Weights are normalized so that a step adds at
+most one unit of feature evidence in total. Evidence is summed over steps. The
+episode ends when one object leads: when every other object's evidence is below
+the leader's by more than 20\% of the leader's evidence. If that never happens
+within a fixed number of steps, Monty reports the object with the most evidence.
+
+Two consequences matter below. First, a feature helps only if its distance is
+small on the same object and large on other objects, relative to $\tau_f$; this
+is what the calibration in Section~\ref{sec:method-cal} measures. Second, every
+added feature is compared against every live hypothesis at every step, so it
+costs time in the learning module as well as in the sensor module.
+
+Monty is an embodied agent in the sense of the introduction: the motor policy at
+recognition time chooses the next location to disambiguate the hypotheses that
+remain, so action selects the next percept. In this paper Monty learns objects
+in a separate training phase, by moving over each object under a fixed
+exploration policy, and the learned graphs are then frozen for evaluation. We do
+not test online learning.
+
+\subsection{Local binary and ternary patterns}
+\label{sec:bg-ltp}
+
+The Local Binary Pattern (LBP) \citep{ojala2000gray,ojala2002multiresolution}
+describes texture by comparing each pixel with its neighbors. For a center pixel
+with intensity $g_c$ and $P$ neighbors $g_0,\dots,g_{P-1}$ on a circle of radius
+$R$, each neighbor contributes a bit, 1 if $g_p \ge g_c$; the $P$ bits form a
+code, and the histogram of codes over an image region describes its texture. LBP
+needs no training, is invariant to monotonic changes of brightness, and has been
+used widely for texture and face analysis
+\citep{pietikainen2011computer,huang2011local}. Its weakness is that it codes
+every tiny difference, so flat regions produce codes driven by noise.
+
+The Local Ternary Pattern (LTP) \citep{tan2007enhanced} adds a dead zone of
+width $t$: a neighbor is coded $+1$ if $g_p \ge g_c + t$, $-1$ if
+$g_p \le g_c - t$, and $0$ otherwise. The split (or completed) form
+\citep{tan2007enhanced,rassem2014completed} separates this ternary code into an
+upper binary code (the $+1$ positions) and a lower binary code (the $-1$
+positions) and histograms each. The upper code marks pixels darker than their
+surround and the lower code pixels brighter than it, which resembles the off- and
+on-center receptive fields of retinal ganglion cells \citep{kuffler1953discharge}.
+Because $t$ is an absolute intensity difference, LTP keeps information about
+contrast that LBP discards.
+
+Codes are mapped to histogram bins by an \emph{encoding}. The rotation-invariant
+encoding \feat{ror} maps every circular rotation of a code to one bin (36 bins
+for $P=8$). The rotation-invariant uniform encoding \citep{ojala2002multiresolution},
+called \feat{uniform} here, keeps only codes with at most two 0/1 transitions
+around the circle (spots, flat areas, edges and corners), indexes them by their
+number of ones, and puts all other codes in one bin: $P+2 = 10$ bins for
+$P = 8$. Color variants of LBP compute codes per channel, or across channels
+\citep{maenpaa2004color}.
+
+\subsection{Gabor texture features}
+\label{sec:bg-gabor}
+
+Gabor filters \citep{gabor1946theory} are sinusoids under a Gaussian envelope;
+banks of them at several orientations and wavelengths model simple cells in the
+primary visual cortex \citep{daugman1985uncertainty} and are a standard texture
+descriptor: the mean and standard deviation of each filter's response magnitude
+over a region form the feature vector \citep{manjunath1996texture,grigorescu2002comparison,arivazhagan2006texture}.
+Like LTP they need no training. They integrate over many pixels, which makes them
+less sensitive to pixel noise, and they cost a convolution per filter. They are
+the natural training-free competitor to LTP.
+
+\subsection{Datasets of same-shape objects}
+\label{sec:bg-data}
+
+Monty is usually evaluated on the YCB object set \citep{calli2015ycb}, where
+shape separates almost every object, so a texture feature has little to add.
+3DCoMPaT++ \citep{li2022compat,slim2025compatpp} provides 8,753 furniture and
+household shapes in 42 classes, 294 materials grouped in families (metal, wood,
+marble, leather, fabric and others), and ready-made \emph{compositions}, i.e.
+assignments of materials to the parts of each shape. It therefore allows objects
+that share a shape exactly and differ only in material, which is the case we
+need.
+
+%% ---------------------------------------------------------------------------
+\section{Method}
+\label{sec:method}
+
+\subsection{Color LTP in Monty's sensor module}
+\label{sec:method-ltp}
+
+At every step the sensor module receives a $64 \times 64$ pixel RGB patch and a
+mask of the pixels that lie on the object. For each of the R, G and B channels
+(8-bit intensities) we compute split LTP codes with $P = 8$ neighbors at radius
+$R = 1$ pixel and threshold $t = 5$ gray levels, map the upper and lower codes
+with the \feat{uniform} encoding (10 bins each), histogram them over the
+on-object pixels, and normalize the 20 bins of the channel to sum to one. The
+three channel histograms are concatenated into the feature \feat{ltp\_rgb}
+(60 values; Figure~\ref{fig:ltp}).\footnote{The conference paper \citep{agrawal2026bica} described
+its \feat{uniform} encoding as 58 uniform codes plus one catch-all bin (59 bins,
+not rotation-invariant). The implementation used here is the rotation-invariant
+uniform encoding with 10 bins per code, which suits evaluation at unseen object
+rotations. Section~\ref{sec:res-robust} compares it with \feat{ror} directly.}
+The grayscale version \feat{ltp} (20 values) and an HSV-channel version
+\feat{ltp\_hsv} (60 values) are computed the same way.
+
+\begin{figure}[t]
+\centering
+%% TODO (figure 1): Monty's sensor patch on an object, the patch RGB, its upper and
+%% lower LTP codes for one channel, and the resulting ltp_rgb histogram
+%% (frames from scripts/compat3d_test/capture_sensor_output.py). Redraw rather
+%% than reuse the BICA figure lbp_computation.png.
+\fbox{\parbox[c][5cm][c]{0.9\linewidth}{\centering Figure placeholder: sensor patch $\rightarrow$ split LTP codes per channel $\rightarrow$ \feat{ltp\_rgb} histogram.}}
+\caption{From sensor patch to color LTP feature. Left: Monty's sensor patch
+(3.9 mm of surface) on an object. Middle: for one channel, pixels whose neighbors
+are brighter (upper code) or darker (lower code) by at least $t = 5$ gray levels.
+Right: the 60-bin \feat{ltp\_rgb} histogram (2 codes $\times$ 10 bins $\times$ 3
+channels) that is sent to the learning module with the sensor's pose.}
+\label{fig:ltp}
+\end{figure}
+
+The learning module compares histograms with the Hellinger distance
+\citep{hellinger1909neue,bhattacharyya1943measure},
+\begin{equation}
+d(P, Q) = \sqrt{1 - \frac{\sum_i \sqrt{P_i Q_i}}{\sqrt{\sum_i P_i \sum_i Q_i}}},
+\label{eq:hellinger}
+\end{equation}
+which lies in $[0,1]$. Over the concatenated \feat{ltp\_rgb} vector, in which each
+channel sums to one, it equals the root mean square of the per-channel
+distances, so the three channels count equally. The conference paper selected
+this distance over $\chi^2$, Kullback--Leibler and Jensen--Shannon divergences
+\citep{agrawal2026bica}.
+
+The feature enters Monty as a non-morphological feature with weight 1.0, next to
+the morphological features (pose vectors and log principal curvatures, weight 1
+each). When the center-pixel HSV is also used, its weights are 2 for hue and 0.5
+each for saturation and value, as in Monty's default configuration. Texture
+features do not affect which nodes are stored during training: Monty keeps a new
+node only when its location, surface pose, curvature or center-pixel HSV differ
+from its neighbors', so the graphs are identical with and without texture.
+
+\subsection{Tolerance calibration}
+\label{sec:method-cal}
+
+Equation~\eqref{eq:evidence} needs a tolerance $\tau_f$ for each feature, and a
+fair comparison between features needs the same rule for all of them. We choose
+$\tau_f$ on the training graphs only, separately for each feature, dataset and
+lighting, as the value that maximizes the \emph{evidence gap}: the mean evidence
+$\max(0, 1 - d/\tau)$ between nodes of the same object minus the mean evidence
+between nodes of different objects. We sample 1,000 nodes per object and 2,000
+query nodes. The gap at the chosen tolerance, between 0 and 1, is also an offline
+measure of how well the feature separates objects per observation. For
+3DC-Texture we also report the gap against the other variants of the same shape
+only, the hard comparison; the tolerance itself uses all other objects.
+
+\subsection{Gabor competitors}
+\label{sec:method-gabor}
+
+We implemented Gabor features as peers of the LTP features in the same sensor
+module, with an FFT implementation so that the cost comparison is against an
+efficient Gabor. Each uses 4 orientations and 3 wavelengths and records the mean
+and standard deviation of each filter's response magnitude over the on-object
+pixels: 24 values per channel, 72 for RGB. Gabor vectors are compared by
+Euclidean distance divided by the square root of the number of channels.
+
+The first version, \feat{gabor\_rgb}, normalized each channel's vector to unit
+length (wavelengths 4, 8 and 16 pixels). A review of its low accuracy before the
+final comparison found that the normalization removes brightness, contrast and
+therefore color: changing a patch's color moved \feat{gabor\_rgb} by 0.002 against
+a tolerance of 0.737, while LTP's absolute threshold keeps those differences. We
+therefore replaced it, before any run of the new version, by
+\feat{gabor\_rgb\_contrast}: no normalization, wavelengths 3, 6 and 12 pixels to
+come closer to LTP's one-pixel neighborhood, on the 0--1 intensity scale. This is
+the competitor in the planned comparisons. The normalized \feat{gabor\_rgb} is
+reported as an ablation, and grayscale versions (\feat{gabor},
+\feat{gabor\_contrast}) as reference rows.
+
+\subsection{Pattern versus contrast: a relative-threshold ablation}
+\label{sec:method-rel}
+
+Because LTP's threshold is absolute, two materials can differ in LTP histogram
+because their patterns differ or simply because one has more contrast. To
+separate the two, the ablation \feat{ltp\_rgb\_rel} sets each channel's threshold
+to $0.58\,\sigma_c$, where $\sigma_c$ is that channel's standard deviation over
+the patch's on-object pixels, with a floor of 1.5 gray levels. (The factor 0.58
+makes a patch of median contrast keep the threshold of 5.) Scaling a channel's
+contrast then leaves its codes unchanged, so the feature carries the pattern of
+brighter and darker neighbors but little contrast. We fixed \feat{ltp\_rgb\_rel}
+as an ablation before running it; it was not eligible to become the proposed
+feature.
+
+%% ---------------------------------------------------------------------------
+\section{Datasets}
+\label{sec:datasets}
+
+\subsection{Construction}
+\label{sec:data-build}
+
+Both datasets are built from 3DCoMPaT++ by recipes, files that list the shape,
+the composition and any material replacements of every object, and a conversion
+script that writes Habitat \citep{savva2019habitat} objects. Every object is
+scaled to a maximum extent of 0.12 m, the size of Monty's usual YCB setup.
+
+\paragraph{3DC-Texture (50 objects)} For each of 10 classes we take one shape in
+one of the dataset's own compositions whose most visible material \emph{slot}
+(the set of parts sharing a material) is in a given family and covers at least
+40\% of the visible surface. Visibility was measured by rendering points from 42
+directions, because raw surface area counts hidden inner panels. The 4 variants
+of the shape replace that slot's material with other materials of the same family
+that have visible texture (grayscale standard deviation of the texture image at
+least 5) and are closest in mean color. All other parts keep the composition's
+materials, so every object looks like a real piece of furniture. The classes and
+families are table, love seat and stool (wood); sofa and bed (fabric); chair and
+ottoman (leather); vase and jug (metal); and toilet (marble). Figure~\ref{fig:data}
+shows the objects. A first design with one material over the whole object was
+rejected because the objects looked unrealistic.
+
+\paragraph{3DC-Mixed (60 objects)} Two randomly chosen shapes per class (three for
+seven classes, to make up for classes with fewer usable shapes), each in
+composition 0, the dataset's first multi-material assignment, as shipped: 60
+shapes over 28 classes. Here shape usually separates objects, as in YCB; the set
+asks whether a texture feature still helps or at least does not hurt.
+
+\begin{figure}[t]
+\centering
+%% TODO (figure 2): contact sheet of the 10 shapes x 5 variants of 3DC-Texture
+%% and a sample of 3DC-Mixed. Confirm that the 3DCoMPaT++ license permits
+%% publishing rendered views before including it.
+\fbox{\parbox[c][5cm][c]{0.9\linewidth}{\centering Figure placeholder: 3DC-Texture (10 shapes $\times$ 5 material variants) and a sample of 3DC-Mixed.}}
+\caption{The two benchmarks. Top: the 50 objects of 3DC-Texture; each row is one
+shape, and its 5 variants differ only in the material of the most visible
+slot. Bottom: a sample of 3DC-Mixed.}
+\label{fig:data}
+\end{figure}
+
+\subsection{Shape selection}
+\label{sec:data-select}
+
+The first recipes failed a sanity check: on many shapes Monty's surface-following
+agent left the object, and on some 3DC-Texture shapes the sensor never reached
+the slot whose material varies, so those objects would have tested shape, not
+texture. We therefore selected shapes once, before any experiment, by walking the
+sensor over ranked candidates of each class for 200 steps from two starting
+rotations and keeping the first that passed: the sensor on the object in more
+than 90\% of steps, and for 3DC-Texture, the sensor on the varied slot in at
+least 40\% of steps and every variant's slot bright enough to see (median patch
+value at least 0.15). 102 candidates were tried for 3DC-Texture and 295 for
+3DC-Mixed; the selection log is part of the release. Two planned 3DC-Texture
+classes (dresser, cabinet) had no passing candidate among 30 and were replaced by
+love seat and stool; two 3DC-Mixed classes (shelf, skateboard) had none and were
+dropped.
+
+\subsection{What one patch sees}
+\label{sec:data-footprint}
+
+Shrinking furniture of about 1 m to 0.12 m shrinks its texture too. Monty's
+sensor sits 2.5 cm from the surface with a 9$^\circ$ field of view, so its
+64-pixel patch covers about 3.9 mm of surface: about 3\% of an object, or 4--6 cm
+on the full-size furniture. The patches show readable texture (leather grain,
+fabric weave, wood and marble veins). Two failure modes were possible: texture
+finer than a pixel, which LTP would see as noise, and a patch so large relative
+to the object that the feature is the same everywhere and carries no location
+information.
+
+We measured both on a 15-object subset of 3DC-Texture (one shape each from the
+metal, leather and wood families, with their 5 variants), built at 0.12, 0.25 and
+0.5 m with the sensor unchanged. Separability is the evidence gap of
+\feat{ltp\_rgb} between same-shape variants (Section~\ref{sec:method-cal}).
+Location specificity is the probability that two nodes of one object more than
+5 cm apart differ more in \feat{ltp\_rgb} than two nodes less than 1 cm apart (an
+area under the ROC curve, AUC; 0.5 means no location information).
+
+\begin{table}[t]
+\centering
+\caption{Patch footprint sweep (15 objects, \feat{ltp\_rgb}, ambient light, one
+training per size). The evidence gap is against other variants of the same shape;
+values for two further sampling seeds are in parentheses. Location AUC is the
+median (minimum) over objects.}
+\label{tab:footprint}
+\begin{tabular}{lcccc}
+\toprule
+Object size & Patch / object & Evidence gap & Best tolerance & Location AUC \\
+\midrule
+0.12 m (used) & $\sim$3\% & 0.312 (0.315, 0.306) & 0.26 & 0.71 (0.59) \\
+0.25 m & $\sim$1.6\% & 0.353 (0.367, 0.354) & 0.30 & 0.73 (0.59) \\
+0.5 m & $\sim$0.8\% & 0.327 (0.331, 0.323) & 0.28 & 0.77 (0.56) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All three sizes carry location information (median AUC above the 0.6 floor we set
+in advance), and separability changes little with size (Table~\ref{tab:footprint}).
+Our rule picked the size with the largest separability, 0.25 m, by a margin of
+0.04 over 0.12 m. With one training per size we judged that margin too small to
+act on and kept 0.12 m, which keeps the setup identical to Monty's YCB
+configuration. Section~\ref{sec:res-robust} tests what happens when the
+footprint at test differs from training.
+
+\subsection{Headroom}
+\label{sec:data-headroom}
+
+A benchmark on which Monty's default already succeeds cannot show a feature
+helping. Before the main experiments we evaluated shape only and Monty's default
+on every object at 2 random rotations. On 3DC-Texture, shape alone was at chance
+among the 5 variants of each shape (21\%) and always chose the right shape, as
+intended. Monty's default with center-pixel HSV reached 85\% (95\% confidence
+interval about 77--91\%), above the 30--80\% range we had set as the target. We
+kept the dataset rather than rebuild it, so the improvements reported below are
+measured against a strong baseline. On 3DC-Mixed, shape alone was correct in 94\%
+of episodes, so this set tests whether texture does no harm.
+
+%% ---------------------------------------------------------------------------
+\section{Experimental design}
+\label{sec:design}
+
+\subsection{Environment and agent}
+
+All experiments run in the Habitat simulator \citep{savva2019habitat} with Monty's
+surface agent: a sensor that follows the object's surface at a fixed distance and
+a view finder that only steers it. The view finder feeds no features. We use two
+lighting scenarios. \emph{Ambient} (the primary scenario) uses six equal
+directional lights along $\pm x$, $\pm y$ and $\pm z$ and produces mild shading.
+\emph{Directional} uses Habitat's default five lights, weighted toward the front
+and above, and produces strong, pose-dependent shading that darkens parts of the
+object and adds intensity gradients across the patch.
+
+\subsection{Training}
+
+Monty learns each object over 14 episodes, one from each of 14 fixed rotations
+(the 6 faces and 8 corners of a cube), each with 1,000 exploratory steps under a
+fixed surface-following policy. Because texture features do not decide which
+nodes are stored, one training run whose sensor module emits every feature
+produces the same graphs as one run per feature. We verified this on 3 objects:
+the combined and single-feature trainings stored identical nodes, and evaluations
+gave identical episodes. We therefore trained once per dataset and lighting (four
+models), plus a second run with the same nodes for the features added after the
+Gabor review, and select each condition at evaluation time by the learning
+module's feature weights and tolerances. Each lighting scenario is evaluated with
+models trained under it.
+
+\subsection{Conditions}
+
+Conditions differ only in which non-morphological features are on
+(Table~\ref{tab:main}). The three that the planned comparisons use are:
+\begin{itemize}
+\item \textbf{baseline}: shape features plus center-pixel HSV, Monty's default;
+\item \textbf{proposed}: the baseline plus \feat{ltp\_rgb};
+\item \textbf{Gabor matched}: the baseline plus \feat{gabor\_rgb\_contrast}.
+\end{itemize}
+The other conditions isolate parts of the effect: shape only, texture without
+color (\feat{ltp}), color texture without center-pixel HSV, the relative-threshold
+ablation and the other Gabor variants. Each condition's evaluation sensor module
+computes only its own features, so that timing is fair.
+
+\subsection{Evaluation protocol and metrics}
+
+Each object is presented at 5 random rotations under each of two seeds: 500
+episodes per condition on 3DC-Texture and 600 on 3DC-Mixed, for each lighting.
+Rotations come from the episode seed, so every condition, lighting and robustness
+level sees the same episodes, and all comparisons are paired by (object, episode
+seed). An episode stops when Monty's stopping rule is met or after 500 matching
+steps.
+
+\emph{Accuracy} is the percentage of episodes whose reported object is correct,
+whether the episode stopped by the rule or at the 500-step cap. \emph{Steps} is
+the number of matching steps. On 3DC-Texture, 94--98\% of episodes reach the cap
+in every condition, including those that are 96\% correct: the variants of a
+shape receive the same shape evidence, so their evidence rarely differs by the
+20\% the stopping rule requires. On this set accuracy is therefore accuracy at the
+cap, and we make no claim about speed. We test speed only on 3DC-Mixed, where
+episodes stop by the rule after about 30 steps.
+
+\subsection{Statistics}
+
+For each dataset and lighting, the planned comparisons are proposed versus
+baseline, proposed versus \feat{ltp} and proposed versus Gabor matched. We test
+accuracy with the exact McNemar test \citep{mcnemar1947note} and steps with the
+Wilcoxon signed-rank test \citep{wilcoxon1945individual}, both paired, and correct
+for the three comparisons with Holm's method \citep{holm1979simple}. Differences
+are reported in percentage points with bootstrap 95\% confidence intervals (CI)
+\citep{efron1993bootstrap} that resample (object, seed) pairs. An
+\emph{interaction} is the difference between two settings in a paired difference,
+e.g. (proposed $-$ baseline) under directional light minus the same under ambient
+light, with a bootstrap CI. Other paired comparisons are descriptive.
+
+\subsection{Timing}
+
+We time at three levels on one pinned core of an AMD Threadripper 3970X with one
+thread. \emph{Per patch}: every texture feature on 11,000 real patches saved from
+the evaluation episodes, with nothing else running. \emph{Per step} and
+\emph{per episode}: the sensor module, the learning module's matching step and the
+motor system, wrapped with timers, on the first episode of every object under
+ambient light. We call their sum \emph{model time}; the simulator is excluded
+because a robot's camera replaces it. Every timed episode reproduced its
+evaluation episode exactly. The per-step runs of 13 conditions ran concurrently,
+each on its own core; running alone was 10--13\% faster for every condition, so
+ratios are unaffected.
+
+\subsection{Robustness}
+\label{sec:design-robust}
+
+Under ambient light we evaluate the baseline, proposed and Gabor matched
+conditions again, with the same episodes, changing one thing at test time:
+\begin{itemize}
+\item \textbf{Pixel noise}: Gaussian noise with $\sigma = 3$ gray levels added to
+the patch's RGB values before any feature is computed, so every color feature
+sees it.
+\item \textbf{Geometric noise}: depth noise ($\sigma = 1$ mm) and Monty's default
+noise on the sensed pose (2$^\circ$), curvature and location (2 mm). Monty's
+default noise on the center-pixel HSV message was left out, since it would affect
+only that feature and not the pixel-based texture features.
+\item \textbf{Both} noise sources together.
+\item \textbf{Footprint mismatch}: patch zoom 5 and 20 instead of 10, i.e. a
+footprint 2$\times$ and 0.5$\times$ the training footprint, on the same objects.
+(Rescaling the objects instead would also break Monty's metric shape matching in
+every condition.)
+\end{itemize}
+On 3DC-Texture we also retrained with LTP threshold 3 and 10, and with the
+\feat{ror} encoding, each with its own calibrated tolerance; the retrained models
+store exactly the nodes of the main model.
+
+\subsection{Decisions made before and during the study}
+\label{sec:design-deviations}
+
+We wrote the experimental plan, including the planned comparisons, the decision
+rules for footprint and color space, and the statistics, before running the
+experiments. Table~\ref{tab:deviations} lists where the study departed from it.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Departures from the written plan and their effect on the claims.}
+\label{tab:deviations}
+\begin{tabular}{p{0.27\linewidth}p{0.33\linewidth}p{0.32\linewidth}}
+\toprule
+Plan & What was done & Effect \\
+\midrule
+Footprint maximizing separability (0.25 m) & 0.12 m kept; margin 0.04 with one training per size & None on main results; sweep reported (Table~\ref{tab:footprint}) \\
+Baseline at 30--80\% on 3DC-Texture & 85\%; dataset kept & Smaller headroom for gains \\
+Speed tested on both datasets & 3DC-Mixed only & 3DC-Texture episodes reach the cap \\
+Normalized Gabor as competitor & Contrast-preserving Gabor, decided before running it & Both reported \\
+Footprint mismatch by rescaled objects & Patch zoom 5 / 20 & Tests texture scale only \\
+Noise: pixel, depth and geometric together & Also each part separately, added after the combined result & Decomposition is a follow-up, not planned \\
+3DC-Texture classes dresser, cabinet & Love seat, stool & No passing candidate \\
+Timing on a low-power board & Not done & Timing on a desktop core only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% ---------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{Color space: RGB is sufficient}
+\label{sec:res-color}
+
+Before the main comparison we chose between \feat{ltp\_rgb} and \feat{ltp\_hsv}
+with a rule fixed in advance: choose \feat{ltp\_hsv} only if it is at least 3
+points more accurate on both datasets (ambient light, 2 rotations per object,
+center-pixel HSV off). It was 0.0 points better on 3DC-Texture (97\% both) and
+0.8 on 3DC-Mixed (100\% vs 99.2\%), so we chose \feat{ltp\_rgb}, which also avoids
+the wraparound of hue and costs 1.5 times less per patch (4.05 vs 6.15 ms).
+Grayscale \feat{ltp} reached only 67\% on 3DC-Texture: color carries much of the
+information.
+
+\subsection{Offline separability: LTP separates objects about twice as well as Gabor}
+\label{sec:res-offline}
+
+\begin{table}[t]
+\centering
+\caption{Calibrated tolerance and evidence gap on 3DC-Texture's training graphs.
+The gap is mean evidence for same-object node pairs minus other-object pairs at
+the chosen tolerance, against all other objects or only the other variants of the
+same shape.}
+\label{tab:offline}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+& \multicolumn{3}{c}{Ambient} & \multicolumn{2}{c}{Directional} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+Texture feature & Tolerance & Gap, all & Gap, same shape & Gap, all & Gap, same shape \\
+\midrule
+\feat{ltp} & 0.305 & 0.200 & 0.145 & 0.101 & 0.072 \\
+\feat{ltp\_rgb} & 0.297 & 0.219 & 0.153 & 0.122 & 0.077 \\
+\feat{ltp\_hsv} & 0.306 & 0.282 & 0.186 & 0.180 & 0.100 \\
+\feat{ltp\_rgb\_rel} (ablation) & 0.294 & 0.179 & 0.116 & 0.131 & 0.082 \\
+\feat{gabor\_rgb} (normalized) & 0.737 & 0.102 & 0.046 & 0.087 & 0.040 \\
+\feat{gabor\_rgb\_contrast} & 0.014 & 0.102 & 0.067 & 0.052 & 0.030 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Per observation, \feat{ltp\_rgb} separates the same-shape variants about twice as
+well as the contrast-preserving Gabor (gap 0.153 vs 0.067 under ambient light;
+Table~\ref{tab:offline}). Keeping contrast helped Gabor on the hard comparison
+(0.046 to 0.067), but not enough to close the difference. Directional light cuts
+every LTP variant's gap by 33--50\% and the normalized Gabor's by 14--20\%, a
+first sign of the shading sensitivity examined in Section~\ref{sec:res-light}.
+On 3DC-Mixed the picture is the same (\feat{ltp\_rgb} 0.280, \feat{gabor\_rgb\_contrast}
+0.152, ambient).
+
+\subsection{Accuracy: color LTP improves same-shape recognition without cost elsewhere}
+\label{sec:res-main}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Recognition accuracy (\% correct, including episodes scored at the
+500-step cap); $n = 500$ episodes per cell on 3DC-Texture, 600 on 3DC-Mixed. The
+first two columns are the independent variables. Bold: highest accuracy in the
+column (3DC-Mixed, directional: several conditions tie at 99.7).}
+\label{tab:main}
+\begin{tabular}{cl@{\hspace{1em}}cccc}
+\toprule
+\multirow{2}{*}{\shortstack{Center-pixel\\HSV}} & \multirow{2}{*}{Texture feature} & \multicolumn{2}{c}{3DC-Texture} & \multicolumn{2}{c}{3DC-Mixed} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+& & Ambient & Directional & Ambient & Directional \\
+\midrule
+\cross & none (shape only) & 20.6 & 19.4 & 96.2 & 97.7 \\
+\tickm & none (\textbf{baseline}) & 87.2 & 83.6 & 99.7 & 99.7 \\
+\midrule
+\cross & \feat{ltp} & 64.0 & 43.2 & 96.3 & 98.2 \\
+\cross & \feat{ltp\_rgb} & 95.8 & 80.0 & 99.3 & 99.2 \\
+\tickm & \feat{ltp\_rgb} (\textbf{proposed}) & \textbf{96.4} & 89.0 & \textbf{100.0} & 99.3 \\
+\cross & \feat{ltp\_rgb\_rel} (ablation) & 92.0 & 85.8 & 99.7 & 98.7 \\
+\tickm & \feat{ltp\_rgb\_rel} (ablation) & 94.6 & \textbf{92.0} & 99.8 & 99.7 \\
+\midrule
+\cross & \feat{gabor} & 81.6 & 75.6 & 97.7 & 98.0 \\
+\cross & \feat{gabor\_contrast} & 89.4 & 53.8 & 99.0 & 97.5 \\
+\cross & \feat{gabor\_rgb} (normalized) & 85.8 & 83.4 & 98.3 & 98.5 \\
+\cross & \feat{gabor\_rgb\_contrast} & 90.2 & 57.6 & 98.2 & 97.5 \\
+\tickm & \feat{gabor\_rgb} (normalized) & 91.8 & 89.0 & 99.5 & 99.5 \\
+\tickm & \feat{gabor\_rgb\_contrast} (\textbf{Gabor matched}) & 91.0 & 82.8 & 99.7 & 99.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Planned comparisons: proposed minus the other condition, in accuracy
+points (95\% bootstrap CI; Holm-adjusted exact McNemar $p$). The last column gives
+mean matching steps on 3DC-Mixed, proposed minus baseline (Wilcoxon, Holm).}
+\label{tab:planned}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccc}
+\toprule
+Dataset & Light & vs baseline & vs \feat{ltp} & vs Gabor matched & Steps vs baseline \\
+\midrule
+3DC-Texture & amb. & +9.2 (6.4, 12.0); $<10^{-9}$ & +32.4 (28.0, 36.8); $<10^{-9}$ & +5.4 (2.8, 8.0); $<10^{-4}$ & -- \\
+3DC-Texture & dir. & +5.4 (2.4, 8.6); 0.001 & +45.8 (40.6, 51.0); $<10^{-9}$ & +6.2 (3.4, 9.0); $<10^{-4}$ & -- \\
+3DC-Mixed & amb. & +0.3 (0.0, 0.8); 1.0 & +3.7 (2.2, 5.3); $<10^{-5}$ & +0.3 (0.0, 0.8); 1.0 & $-$1.25 ($-$2.06, $-$0.48); 0.045 \\
+3DC-Mixed & dir. & $-$0.3 ($-$1.2, 0.5); 1.0 & +1.2 (0.2, 2.3); 0.20 & 0.0 ($-$0.8, 0.8); 1.0 & +0.51 ($-$0.12, 1.16); 0.28 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Tables~\ref{tab:main} and~\ref{tab:planned} give the main result.
+
+\paragraph{Same-shape objects} On 3DC-Texture, adding \feat{ltp\_rgb} to Monty's
+default raises accuracy from 87.2\% to 96.4\% under ambient light (+9.2 points,
+$p < 10^{-9}$) and from 83.6\% to 89.0\% under directional light (+5.4,
+$p = 0.001$). Shape alone is at chance among five variants (20.6\%), so all of
+this comes from appearance. Color LTP alone (95.8\%) already beats the default's
+center-pixel color (87.2\%), and the center pixel adds 0.6 points to it under
+ambient light and 9 under directional light.
+
+\paragraph{Color matters} Grayscale \feat{ltp} reaches only 64.0\%, 32 points below
+the proposed condition under ambient light and 46 points under directional light.
+The materials of a 3DC-Texture shape are chosen to be close in mean color, but
+their patterns differ in color as well as in intensity.
+
+\paragraph{Ordinary objects} On 3DC-Mixed every condition with center-pixel HSV is
+at 99.3--100\%; the proposed condition loses nothing (100\% vs 99.7\% ambient,
+99.3\% vs 99.7\% directional, both not significant).
+
+\paragraph{Against Gabor} The proposed condition is 5.4 points more accurate than
+Gabor matched under ambient light and 6.2 points under directional light (both
+$p < 10^{-4}$). In color, LTP leads the corresponding Gabor feature
+(\feat{ltp\_rgb} 95.8\% vs \feat{gabor\_rgb\_contrast} 90.2\% under ambient
+light); in grayscale the order reverses (\feat{ltp} 64.0\% vs
+\feat{gabor\_contrast} 89.4\%), so LTP's advantage here depends on color. One qualification: under directional light the
+\emph{normalized} Gabor with center-pixel HSV ties the proposed condition (89.0\%
+vs 89.0\%), because normalization makes Gabor insensitive to shading
+(Section~\ref{sec:res-light}). That variant is still 5.4 times more expensive per
+patch than \feat{ltp\_rgb}.
+
+\paragraph{Where the gain comes from} Per shape (Appendix~\ref{app:pershape}), the
+gain over the baseline sits on the chair, table and vase, where the baseline is
+weakest (46--82\% under ambient light) and the proposed condition reaches
+88--98\%. On shapes whose variants already differ in color (bed, sofa, toilet),
+the baseline is at 98--100\% and LTP has nothing to add.
+
+\subsection{Steps: color LTP is not faster}
+\label{sec:res-steps}
+
+On 3DC-Mixed under ambient light, the proposed condition needs 28.0 matching steps
+on average against the baseline's 29.2 ($-1.25$ steps, about 4\%; Holm
+$p = 0.045$). The difference needed both seeds to reach significance (seed 42
+alone: $p = 0.18$). Under directional light it reverses to $+0.51$ steps (not
+significant), and the interaction ($+1.75$ steps, CI 0.85 to 2.69) excludes zero.
+The proposed condition is therefore not slower in steps than the default, but it
+is not reliably faster either, and in wall time it is slower
+(Section~\ref{sec:res-cost}). On 3DC-Texture, step counts reflect the 500-step
+cap, not recognition speed, in every condition.
+
+\subsection{Directional light: LTP alone is sensitive to shading}
+\label{sec:res-light}
+
+Going from ambient to directional light costs \feat{ltp\_rgb} alone 15.8 points on
+3DC-Texture and grayscale \feat{ltp} 20.8, against 2.4 for the normalized
+\feat{gabor\_rgb} (Table~\ref{tab:main}). The proposed condition loses 7.4 points,
+because center-pixel HSV makes up part of the loss; its lead over the baseline
+narrows from 9.2 to 5.4 points (interaction $-3.8$, CI $-7.8$ to $+0.2$) but keeps
+its sign. Evaluating the directional models at the ambient tolerances changed the
+accuracy of every LTP condition by $-0.8$ to $+0.4$ points, so the drop comes from
+the features themselves, not from a change in tolerance. The contrast-preserving
+Gabor drops even more than LTP when used alone (90.2\% to 57.6\%): the property
+that hurts LTP under shading, sensitivity to absolute intensity differences, is
+the same property that normalization removes from Gabor.
+
+The relative-threshold ablation, which discards most contrast, is the most
+shading-robust LTP variant: \feat{ltp\_rgb\_rel} loses 6.2 points alone, and with
+center-pixel HSV it is the most accurate directional condition (92.0\%, +3.0 over
+the proposed condition, $p = 0.04$, descriptive). We report it as an ablation, as
+fixed in advance, and return to it in Section~\ref{sec:disc-mech}.
+
+\subsection{Pattern or contrast?}
+\label{sec:res-pattern}
+
+The variants of a 3DC-Texture shape differ on the sensor by 0.04--0.21 in mean
+brightness (patch value) and by a factor of 1.5--8.4 in contrast (patch standard
+deviation), because they are real material images. LTP's absolute threshold sees
+both. The relative-threshold ablation answers how much of LTP's gain is the
+pattern of brighter and darker neighbors rather than contrast. Alone,
+\feat{ltp\_rgb\_rel} reaches 92.0\% under ambient light against \feat{ltp\_rgb}'s
+95.8\% and shape only's 20.6\%: it keeps 95\% of \feat{ltp\_rgb}'s gain over shape
+alone and 56\% of its gain over the baseline. Most of LTP's information is
+pattern. A case study makes the point: three chair leathers with the same
+on-sensor brightness are recognized in 10, 30 and 70\% of episodes by the
+baseline, but in 60, 90 and 100\% by \feat{ltp\_rgb\_rel}.
+
+\subsection{Cost: LTP is cheaper than Gabor, but dearer than the default}
+\label{sec:res-cost}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Computational cost under ambient light on one pinned core. Per patch:
+median over 11,000 real patches. Per step and per episode: model time (sensor
+module, learning module and motor system; simulator excluded), mean over the
+first episode of every object, measured with 13 conditions running concurrently.}
+\label{tab:cost}
+\begin{tabular}{lcccccc}
+\toprule
+& \multirow{2}{*}{\shortstack{Per patch\\(ms)}} & \multicolumn{2}{c}{Per matching step (ms)} & \multicolumn{2}{c}{Per episode (s)} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Condition & & 3DC-Texture & 3DC-Mixed & 3DC-Texture & 3DC-Mixed \\
+\midrule
+baseline & 0.05 & 78 & 910 & 41.4 & 26.4 \\
+proposed & 4.05 & 100 & 1,001 & 60.7 & 27.9 \\
+Gabor matched & 17.36 & 127 & 1,079 & 96.4 & 31.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Per patch} \feat{ltp\_rgb} takes 4.05 ms, \feat{gabor\_rgb\_contrast} 17.36 ms
+with an FFT implementation (4.3 times more) and the normalized \feat{gabor\_rgb}
+21.73 ms (5.4 times; Table~\ref{tab:cost}). Direct spatial convolution would make
+Gabor another 40--90 times slower. The relative-threshold variant costs 4.22 ms
+and \feat{ltp\_hsv} 6.15 ms. Every FFT feature fits a 33 ms frame at 30 Hz.
+
+\paragraph{Per episode} The proposed condition needs 37\% less model time than
+Gabor matched on 3DC-Texture (60.7 vs 96.4 s; faster in 96\% of paired episodes)
+and 11\% less on 3DC-Mixed (27.9 vs 31.6 s; faster in 92\%). Against the baseline
+it costs more: +47\% on 3DC-Texture and +6\% on 3DC-Mixed, where the 1.4 fewer
+matching steps of the timed episodes do not pay for the dearer steps. About half
+of the extra time per step is in the learning module, which compares one more
+feature with every hypothesis (71 to 88 ms per step on 3DC-Texture), not in
+feature extraction.
+
+\paragraph{Real time} No condition runs a whole matching step within 33 ms: the
+median step takes 21--59 ms on 3DC-Texture and 186--455 ms on 3DC-Mixed, where all
+60 objects' hypotheses are alive in the first steps. With these model sizes, the
+bottleneck for real-time use is Monty's learning module on one core, not the
+texture feature.
+
+\subsection{Robustness}
+\label{sec:res-robust}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Accuracy (\% correct) when one thing changes at test time, ambient light,
+same episodes as Table~\ref{tab:main} ($n = 500$ / 600). Pixel noise: Gaussian,
+$\sigma = 3$ gray levels on the patch RGB. Geometric noise: depth, pose, curvature
+and location noise.}
+\label{tab:robust}
+\begin{tabular}{llccc}
+\toprule
+Dataset & Change at test & Baseline & Proposed & Gabor matched \\
+\midrule
+3DC-Texture & none & 87.2 & \textbf{96.4} & 91.0 \\
+ & pixel noise & 81.6 & 72.2 & \textbf{90.4} \\
+ & geometric noise & 70.4 & \textbf{78.8} & 75.4 \\
+ & pixel + geometric noise & 58.4 & 52.6 & \textbf{62.6} \\
+ & 2$\times$ footprint (zoom 5) & 85.6 & \textbf{86.2} & 81.0 \\
+ & 0.5$\times$ footprint (zoom 20) & 86.4 & \textbf{91.0} & 87.2 \\
+\midrule
+3DC-Mixed & none & 99.7 & 100.0 & 99.7 \\
+ & pixel noise & 99.3 & 99.0 & 99.8 \\
+ & geometric noise & 97.2 & 96.5 & 96.2 \\
+ & pixel + geometric noise & 91.3 & 85.2 & \textbf{92.0} \\
+ & 2$\times$ / 0.5$\times$ footprint & 100.0 / 99.5 & 99.5 / 99.8 & 99.7 / 99.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Pixel noise breaks color LTP} Camera pixel noise of $\sigma = 3$ gray
+levels alone lowers the proposed condition on 3DC-Texture from 96.4\% to 72.2\%
+($-24.2$ points), below the baseline ($-9.4$, CI $-13.6$ to $-5.2$,
+$p = 3 \times 10^{-5}$) and far below Gabor matched, which barely changes
+($-0.6$; proposed minus Gabor matched $-18.2$, CI $-22.2$ to $-14.4$,
+$p = 7 \times 10^{-19}$; Table~\ref{tab:robust}). Episodes still run to the cap
+(97\%): the noisy histograms stop separating the variants rather than causing
+early wrong decisions. 3DC-Mixed, where shape does most of the work, is unaffected
+by pixel noise alone (all conditions $\ge 99\%$).
+
+\paragraph{Geometric noise hurts all conditions alike} Depth and pose noise cost
+every condition 16--18 points on 3DC-Texture, and the proposed condition keeps
+its lead over the baseline (+8.4, CI 3.8 to 13.0, $p = 0.001$); its lead over
+Gabor matched (+3.4) is not significant. On 3DC-Mixed all three stay within one
+point of each other. Geometric noise makes Monty stop early: on 3DC-Texture the
+share of episodes reaching the cap falls from about 96\% to 9--20\%.
+
+\paragraph{The two noise sources compound} With both, the proposed condition is
+the least accurate of the three on both datasets (3DC-Texture 52.6\%; 3DC-Mixed
+85.2\% against 91.3\% and 92.0\%). On 3DC-Mixed, pixel noise alone costs it 1.0
+point and geometric noise alone 3.5, but both together 14.8. Geometric noise makes
+Monty stop early, and the corrupted \feat{ltp\_rgb} evidence then decides which
+wrong object it stops on: every 3DC-Mixed error under noise is a wrong shape, and
+80--90\% of 3DC-Texture errors are the right shape in another material.
+
+\paragraph{Footprint mismatch} At half the training footprint (zoom 20) the
+proposed condition still leads the baseline (+4.6 points, $p = 0.019$) and Gabor
+matched (+3.8, $p = 0.019$). At twice the footprint (zoom 5) it still leads Gabor
+matched (+5.2, $p = 0.007$), but its lead over the baseline disappears (+0.6, not
+significant; interaction $-8.6$, CI $-12.6$ to $-4.6$). All conditions lose
+accuracy at 2$\times$. LTP at a single radius is not scale invariant.
+
+\paragraph{Threshold and encoding} Without noise, the result is insensitive to the
+LTP threshold: the proposed condition reaches 95.0, 96.4 and 94.6\% at thresholds
+3, 5 and 10 (differences not significant). Used alone, \feat{ltp\_rgb} loses 4.0
+points at threshold 10 ($p = 0.004$); center-pixel HSV makes up most of that. The
+\feat{ror} encoding (216 values instead of 60) was no better than \feat{uniform}:
+95.0\% vs 96.4\% for the proposed condition ($p = 0.19$) and 94.8\% vs 95.8\% for
+\feat{ltp\_rgb} alone ($p = 0.36$), at the same extraction cost (4.01 vs 3.98 ms).
+The CIs rule out a gain from \feat{ror} larger than about 0.6 points. We tested
+the encoding under ambient light only.
+
+%% TODO (open work item 1 in JOURNAL_PAPER_SYNTHESIS.md): if the eval-only test of
+%% a pixel-noise fix is run (threshold-10 model and ltp_rgb_rel under pixel noise),
+%% add a paragraph here and update the abstract, Section 7.2 and the conclusion.
+
+%% ---------------------------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Why LTP outperforms Gabor here}
+\label{sec:disc-gabor}
+
+Three properties explain the result. First, scale: LTP compares each pixel with
+its immediate neighbors, while the finest Gabor wavelength is 3 pixels and the
+coarsest kernel spans a large part of the 64-pixel patch. On a 3.9 mm footprint,
+much of what distinguishes two leathers or two woods is at the finest scale.
+Second, information kept: LTP's absolute threshold keeps brightness and contrast
+differences and, computed per channel, color texture. The normalized Gabor
+discards all three, and the contrast-preserving Gabor keeps them but separated
+objects only half as well per observation (Table~\ref{tab:offline}). Third, cost:
+LTP is a set of comparisons and a histogram; a filter bank is a convolution per
+filter and channel. In an architecture that pays for every feature at every step
+and for every hypothesis, the cheaper feature is also the better one here.
+
+These advantages hold at one scale and in mild lighting. Gabor's integration over
+many pixels makes it robust to pixel noise, and its normalized form robust to
+shading; LTP has neither property as configured. The comparison is therefore not
+a verdict on the two feature families in general but on a fine-scale, training-free
+feature for one fixation of a small sensor patch.
+
+\subsection{One mechanism behind both weaknesses}
+\label{sec:disc-mech}
+
+LTP's two weaknesses, pixel noise and directional shading, share a cause: the
+fixed threshold of 5 gray levels. Pixel noise of $\sigma = 3$ makes the difference
+between two neighboring pixels vary with a standard deviation of about 4.2 levels,
+close to the threshold, so many codes flip between 0 and $\pm1$ from one view to
+the next and the histogram drifts from the stored one. Shading adds an intensity
+gradient across the patch; where the gradient between neighbors approaches the
+threshold, it too turns flat material into ``edges''. The Gabor filters average
+over many pixels and absorb pixel noise; the normalized Gabor additionally
+removes the shading-dependent contrast. The relative threshold of
+\feat{ltp\_rgb\_rel} scales with the patch's own contrast, and it is the most
+shading-robust LTP variant (Section~\ref{sec:res-light}).
+
+This suggests a design rule: an LTP threshold must sit well above the sensor's
+noise level, or be set relative to it. Larger fixed thresholds trade sensitivity
+for robustness; without noise, threshold 10 cost the proposed condition 1.8 points
+(not significant). We have not yet tested whether a larger or relative threshold,
+or light smoothing of the patch before coding, recovers accuracy under pixel noise.
+\todo{report the eval-only test of threshold 10 and \feat{ltp\_rgb\_rel} under pixel noise, or state that it was not run.}
+Until then, the proposed feature should be used only with sensors whose noise is
+well below its threshold, or after denoising.
+
+\subsection{Relation to the conference paper}
+\label{sec:disc-bica}
+
+This paper extends \citet{agrawal2026bica}. It changes the feature (color instead
+of grayscale LTP), the data (110 objects in two purpose-built benchmarks instead
+of YCB and 11 objects from 2 retextured shapes), and the evaluation (a Gabor
+competitor, cost, noise, footprint and threshold, and paired tests over 500--600
+episodes per cell instead of single runs of 110--231 episodes). All numbers here
+were regenerated. Three conclusions of the conference paper change.
+
+\emph{Speed.} The conference paper reported that LTP reduces the steps to
+recognition (218.7 to 183.5 steps on its retextured set; 53.1 to 49.6 on YCB).
+Under paired tests on the new benchmarks, steps barely move: $-1.25$ on 3DC-Mixed
+under ambient light, $+0.51$ under directional light, and wall time rises. The
+earlier reductions came from single unpaired runs on small sets where many
+episodes converged; on 3DC-Texture almost no episode converges in any condition,
+and on 3DC-Mixed shape alone already converges in about 30 steps, leaving little
+room. We withdraw the speed claim.
+
+\emph{Directional light.} The conference paper reported a consistent benefit
+under directional light. We confirm a benefit for the proposed condition (+5.4
+points) but show that LTP used alone degrades much more than Gabor under shading.
+
+\emph{Encoding.} The conference paper found \feat{ror} best under directional
+light on its retextured set. Here, under ambient light, \feat{uniform} is as
+accurate as \feat{ror} at less than a third of the vector length; we did not
+repeat the comparison under directional light. Tolerances also differ (about 0.5
+there, about 0.3 here), as expected for a different encoding, color channels and
+datasets; the calibration procedure is the same.
+
+\subsection{Implications for embodied agents}
+\label{sec:disc-agents}
+
+For an agent that recognizes by moving, the value of a feature is how much
+evidence one fixation adds per unit of time. Two results bear on that trade-off.
+First, a local feature computed in a few milliseconds turned a 5-way confusion
+among same-shape objects (20\% with shape alone) into 96\% accuracy; material is
+information a single fixation can carry, if the sensor module extracts it.
+Second, the cost of a feature in such an architecture is not only its extraction
+time: each feature is compared against every live hypothesis at every step, and
+half of the extra time per step was in the learning module. Feature design for
+evidence-accumulating agents should count both.
+
+Our results also show that the stopping rule interacts with features. Same-shape
+variants receive identical shape evidence, so a texture term of weight 1 rarely
+moves the leader 20\% ahead, and 3DC-Texture episodes run to the cap even when
+96\% correct. A texture-aware stopping rule or weight would let the agent stop
+when material, not shape, decides, and is a direct way to turn accuracy into
+speed.
+
+Finally, the features we study need no training, so they fit the way Monty adds an
+object: by moving over it once, without revisiting other objects. Learned features
+would need a training distribution and could change as they are retrained,
+invalidating stored graphs.
+
+%% ---------------------------------------------------------------------------
+\section{Limitations}
+\label{sec:limitations}
+
+All experiments are in simulation, on synthetic renders of 3DCoMPaT++ meshes
+scaled to 0.12 m; we have no physical-robot or real-camera results. Monty learned
+in a separate training phase and was frozen for evaluation; we did not test online
+learning. Each dataset and lighting has one trained model, so variance between
+trainings is unmeasured, and evaluations use two seeds. The baseline's 85--87\%
+on 3DC-Texture leaves less headroom than planned. On 3DC-Texture, Monty's stopping
+rule is rarely met, so accuracy there is accuracy at the 500-step cap, and we
+make no speed claim on that set. The noise decomposition was added after seeing
+the combined-noise result. Timing is on one desktop core; we ran no low-power
+hardware. LTP is computed at one radius and is not scale invariant, and it is
+fragile to pixel noise near its threshold.
+
+%% ---------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+Adding a color Local Ternary Pattern histogram to the sensor module of Monty, a
+sensorimotor architecture inspired by cortical columns, makes it recognize objects
+that share a shape and differ in material: accuracy rises from 87\% to 96\% under
+ambient light and from 84\% to 89\% under directional light, with no loss on
+ordinary objects. Color is essential (grayscale LTP reaches 64\%), and most of the
+information is in the pattern of brighter and darker neighbors rather than in
+contrast. The feature is more accurate than a contrast-preserving Gabor feature
+calibrated in the same way and cheaper per patch (4.3 times) and per episode
+(11--37\%). It does not make recognition faster than Monty's default. Its
+advantage survives geometric sensor noise but not camera pixel noise near its
+threshold, and it shrinks under strong shading; both trace to the fixed intensity
+threshold.
+
+Future work follows from these results: a threshold set relative to the sensor's
+noise or the patch's contrast, multi-scale codes for footprint changes, a stopping
+rule that lets material decide when shape cannot, evaluation on a physical robot
+with a real camera, and online learning of new objects during interaction.
+
+%% ---------------------------------------------------------------------------
+\section*{CRediT authorship contribution statement}
+%% TODO: complete for the final author list.
+\textbf{Pulin Agrawal:} Conceptualization, Methodology, Software, Investigation,
+Formal analysis, Writing -- original draft, Writing -- review \& editing.
+
+\section*{Declaration of competing interest}
+The author is a guest editor of this special issue. The manuscript is handled by
+another editor, and the author takes no part in its review or the decision on it.
+%% TODO: confirm the handling editor and the invitation route with the
+%% co-guest-editors / editor-in-chief, and state the same in the cover letter.
+The author declares no other competing interests.
+
+\section*{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}
+During the preparation of this work the author used Claude Code (Anthropic) to
+write experiment and analysis tooling and to draft parts of the manuscript. The
+author reviewed and edited the content and takes full responsibility for it.
+
+\section*{Data and code availability}
+The code, configurations and result tables are available at
+\url{https://github.com/pulinagrawal/tbp.monty} \todo{commit and tag the code; give the commit hash}.
+The 3DCoMPaT++ assets are not redistributed. The recipes that define both
+benchmarks (shape, composition and material replacements of every object), the
+material statistics, the shape-selection log and the build scripts are released,
+so that readers with their own 3DCoMPaT++ license can rebuild the exact datasets.
+\todo{confirm against the signed 3DCoMPaT++ agreement.}
+
+\section*{Acknowledgments}
+The author thanks the Thousand Brains Project for Monty and Niels Leadholm for
+guidance.
+%% TODO: funding statement, if any.
+
+%% ---------------------------------------------------------------------------
+\appendix
+
+\section{Per-shape accuracy and on-sensor statistics}
+\label{app:pershape}
+
+\begin{table}[h]
+\centering
+\small
+\caption{3DC-Texture per shape, ambient light: range over the 5 variants of the
+median patch brightness (value channel) and of the median patch contrast
+(grayscale standard deviation, 0--255), and accuracy over 10 episodes per object
+(50 per shape).}
+\label{tab:pershape}
+\begin{tabular}{llcccc}
+\toprule
+Shape & Brightness & Contrast (max/min) & Baseline & \feat{ltp\_rgb} alone & Proposed \\
+\midrule
+bed & 0.18--0.31 & 1.0--4.4 (4.2$\times$) & 98 & 98 & 96 \\
+chair & 0.16--0.30 & 4.8--15.2 (3.2$\times$) & 62 & 88 & 90 \\
+jug & 0.29--0.33 & 6.8--19.5 (2.9$\times$) & 98 & 98 & 100 \\
+love seat & 0.47--0.54 & 9.9--29.6 (3.0$\times$) & 98 & 100 & 100 \\
+ottoman & 0.15--0.29 & 3.7--12.1 (3.3$\times$) & 94 & 94 & 94 \\
+sofa & 0.17--0.28 & 3.2--9.7 (3.0$\times$) & 100 & 100 & 100 \\
+stool & 0.22--0.33 & 19.9--29.5 (1.5$\times$) & 96 & 100 & 100 \\
+table & 0.35--0.48 & 5.3--21.7 (4.1$\times$) & 46 & 80 & 88 \\
+toilet & 0.31--0.52 & 10.3--21.4 (2.1$\times$) & 98 & 100 & 98 \\
+vase & 0.51--0.57 & 7.7--64.6 (8.4$\times$) & 82 & 100 & 98 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{refs}
+
+\end{document}
+
+\endinput
