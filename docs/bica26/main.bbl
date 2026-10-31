@@ -1,0 +1,108 @@
+\begin{thebibliography}{10}
+\providecommand{\url}[1]{\texttt{#1}}
+\providecommand{\urlprefix}{URL }
+\providecommand{\doi}[1]{https://doi.org/#1}
+
+\bibitem{arivazhagan2006texture}
+Arivazhagan, S., Ganesan, L., Priyal, S.P.: Texture classification using gabor wavelets based rotation invariant features. Pattern recognition letters  \textbf{27}(16),  1976--1982 (2006)
+
+\bibitem{bhattacharyya1943measure}
+Bhattacharyya, A.K.: On a measure of divergence between two statistical populations defined by their probability distributions. Bulletin of the Calcutta Mathematical Society  \textbf{35},  99--109 (1943)
+
+\bibitem{calli2015ycb}
+Calli, B., Singh, A., Walsman, A., Srinivasa, S., Abbeel, P., Dollar, A.M.: The ycb object and model set: Towards common benchmarks for manipulation research. In: 2015 International Conference on Advanced Robotics (ICAR). pp. 510--517 (2015). \doi{10.1109/ICAR.2015.7251504}
+
+\bibitem{chen2018ContinualLearningCatastrophica}
+Chen, Z., Liu, B.: Continual learning and catastrophic forgetting. In: Lifelong Machine Learning, pp. 55--75. Springer International Publishing, Cham (2018). \doi{10.1007/978-3-031-01581-6_4}
+
+\bibitem{thousandbrainsproject2024}
+Clay, V., Leadholm, N., Hawkins, J.: The thousand brains project: A new paradigm for sensorimotor intelligence (2024), \url{https://arxiv.org/abs/2412.18354}
+
+\bibitem{gabor1946theory}
+Gabor, D.: Theory of communication. part 1: The analysis of information. Journal of the Institution of Electrical Engineers-part III: radio and communication engineering  \textbf{93}(26),  429--441 (1946)
+
+\bibitem{grigorescu2002comparison}
+Grigorescu, S.E., Petkov, N., Kruizinga, P.: Comparison of texture features based on gabor filters. IEEE Transactions on Image processing  \textbf{11}(10),  1160--1167 (2002)
+
+\bibitem{hafting2005MicrostructureSpatialMap}
+Hafting, T., Fyhn, M., Molden, S., Moser, M.B., Moser, E.I.: Microstructure of a spatial map in the entorhinal cortex. Nature  \textbf{436}(7052),  801--806 (Aug 2005). \doi{10.1038/nature03721}
+
+\bibitem{hawkins_hierarchical_2011}
+Hawkins, J., Ahmad, S., Dubinsky, D.: Hierarchical {Temporal} {Memory} {Including} {HTM} {Cortical} {Learning} {Algorithms}, 0.2. {Numenta}. Inc., September  (2011)
+
+\bibitem{hawkins2021thousand}
+Hawkins, J.: A Thousand Brains: A New Theory of Intelligence. Hachette UK (2021)
+
+\bibitem{hawkins2017theory}
+Hawkins, J., Ahmad, S., Cui, Y.: A theory of how columns in the neocortex enable learning the structure of the world. Frontiers in neural circuits  \textbf{11},  295079 (2017)
+
+\bibitem{hawkins_framework_2019}
+Hawkins, J., Lewis, M., Klukas, M., Purdy, S., Ahmad, S.: A {Framework} for {Intelligence} and {Cortical} {Function} {Based} on {Grid} {Cells} in the {Neocortex}. Frontiers in Neural Circuits  \textbf{12} (Jan 2019). \doi{10.3389/fncir.2018.00121}
+
+\bibitem{hellinger1909neue}
+Hellinger, E.: Neue begr{\"u}ndung der theorie quadratischer formen von unendlich vielen ver{\"a}nderlichen. Journal f{\"u}r die reine und angewandte Mathematik  \textbf{136},  210--271 (1909)
+
+\bibitem{huang2011local}
+Huang, D., Shan, C., Ardabilian, M., Wang, Y., Chen, L.: Local binary patterns and its application to facial image analysis: a survey. IEEE Transactions on Systems, Man, and Cybernetics, Part C (Applications and Reviews)  \textbf{41}(6),  765--781 (2011)
+
+\bibitem{ji2018MedianLocalTernary}
+Ji, L., Ren, Y., Pu, X., Liu, G.: Median local ternary patterns optimized with rotation-invariant uniform-three mapping for noisy texture classification. Pattern Recognition  \textbf{79},  387--401 (2018). \doi{10.1016/j.patcog.2018.02.009}
+
+\bibitem{kadambi2026EmbodimentMultimodalLarge}
+Kadambi, A., {Aziz-Zadeh}, L., Damasio, A., Iacoboni, M., Narayanan, S.: Embodiment in multimodal large language models. Neuron  \textbf{114}(11),  1908--1921 (2026). \doi{10.1016/j.neuron.2026.03.004}
+
+\bibitem{ke2013research}
+Ke-Chen, S., Yun-Hui, Y., Wen-Hui, C., et~al.: Research and perspective on local binary pattern. Acta Automatica Sinica  \textbf{39}(6),  730--744 (2013)
+
+\bibitem{kuffler1953discharge}
+Kuffler, S.W.: Discharge patterns and functional organization of mammalian retina. Journal of Neurophysiology  \textbf{16}(1),  37--68 (1953)
+
+\bibitem{kugele2023embodied}
+Kugele, S.C.: Embodied, Simulation-Based Cognition: A Hybrid Approach. The University of Memphis (2023)
+
+\bibitem{kullback1951information}
+Kullback, S., Leibler, R.A.: On information and sufficiency. The Annals of Mathematical Statistics  \textbf{22}(1),  79--86 (1951). \doi{10.1214/aoms/1177729694}, \url{https://doi.org}
+
+\bibitem{leadholm2026thousand}
+Leadholm, N., Clay, V., Knudstrup, S., Lee, H., Hawkins, J.: Thousand-brains systems: Sensorimotor intelligence for rapid, robust learning and inference. Neural Computation  \textbf{38}(6),  845--896 (2026)
+
+\bibitem{leadholm2021grid}
+Leadholm, N., Lewis, M., Ahmad, S.: Grid cell path integration for movement-based visual object recognition. In: The 32nd British Machine Vision Conference (BMVC 2021) (2021)
+
+\bibitem{lin1991divergence}
+Lin, J.: Divergence measures based on the shannon entropy. IEEE Transactions on Information Theory  \textbf{37}(1),  145--151 (1991)
+
+\bibitem{mountcastle_columnar_1997}
+Mountcastle, V.B.: The columnar organization of the neocortex. Brain  \textbf{120}(4),  701--722 (Apr 1997). \doi{10.1093/brain/120.4.701}
+
+\bibitem{ojala2000gray}
+Ojala, T., Pietik{\"a}inen, M., M{\"a}enp{\"a}{\"a}, T.: Gray scale and rotation invariant texture classification with local binary patterns. In: European conference on computer vision. pp. 404--420. Springer (2000)
+
+\bibitem{paolo2024position}
+Paolo, G., Gonzalez-Billandon, J., K{\'e}gl, B.: Position: A call for embodied ai. In: International Conference on Machine Learning. pp. 39493--39508. PMLR (2024)
+
+\bibitem{pearson1900criterion}
+Pearson, K.: On the criterion that a given system of deviations from the probable in the case of a correlated system of variables is such that it can be reasonably supposed to have arisen from random sampling. The London, Edinburgh, and Dublin Philosophical Magazine and Journal of Science  \textbf{50}(302),  157--175 (1900)
+
+\bibitem{pietikainen2011computer}
+Pietik{\"a}inen, M., Hadid, A., Zhao, G., Ahonen, T.: Computer vision using local binary patterns, vol.~40. Springer Science \& Business Media (2011)
+
+\bibitem{rassem2014completed}
+Rassem, T.H., Khoo, B.E.: Completed local ternary pattern for rotation invariant texture classification. The Scientific World Journal  \textbf{2014}(1),  373254 (2014)
+
+\bibitem{rolla2026EmbodimentChallengeArtificial}
+Rolla, G.: The {{Embodiment Challenge}} for {{Artificial Intelligence}}. Philosophy \& Technology  \textbf{39}(3), ~125 (Jun 2026). \doi{10.1007/s13347-026-01139-9}
+
+\bibitem{habitat19iccv}
+Savva, M., Kadian, A., Maksymets, O., Zhao, Y., Wijmans, E., Jain, B., Straub, J., Liu, J., Koltun, V., Malik, J., Parikh, D., Batra, D.: Habitat: {A} {P}latform for {E}mbodied {AI} {R}esearch. In: Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) (2019)
+
+\bibitem{tan2007enhanced}
+Tan, X., Triggs, B.: Enhanced local texture feature sets for face recognition under difficult lighting conditions. In: International workshop on analysis and modeling of faces and gestures. pp. 168--182. Springer (2007)
+
+\bibitem{2026ThousandbrainsprojectTbpmonty}
+{Thousand Brains Project}: Thousandbrainsproject/tbp.monty. Thousand Brains Project (Jul 2026), \url{https://github.com/thousandbrainsproject/tbp.monty}
+
+\bibitem{vandeven2025109ContinualLearning}
+{van de Ven}, G.M., Soures, N., Kudithipudi, D.: 1.09 - {{Continual}} learning and catastrophic forgetting. In: Wixted, J. (ed.) Learning and Memory: A Comprehensive Reference (Third Edition), pp. 153--168. Academic Press, Oxford, third edition edn. (2025). \doi{10.1016/B978-0-443-15754-7.00073-0}
+
+\end{thebibliography}
