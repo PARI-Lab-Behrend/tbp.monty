@@ -43,6 +43,22 @@ LTPEncoding = Literal["ror", "uniform"]
 # uses it to decide whether the LTP texture signal is reliable enough to trust.
 LTP_PIXEL_STATS_KEY = "ltp_pixel_stats"
 
+#: Texture feature keys. None of them decides whether a graph node is new or
+#: redundant, so adding or removing one leaves the stored nodes unchanged.
+TEXTURE_FEATURES = frozenset(
+    {
+        "ltp",
+        "ltp_rgb",
+        "ltp_hsv",
+        "ltp_rgb_rel",
+        "gabor",
+        "gabor_rgb",
+        "gabor_hsv",
+        "gabor_contrast",
+        "gabor_rgb_contrast",
+    }
+)
+
 # Number of color channels whose histograms are concatenated to form the `ltp_rgb`
 # feature.
 LTP_RGB_N_CHANNELS = 3
@@ -432,8 +448,12 @@ def get_gabor_texture_feature_vector(
     Args:
         channel: 2-D image channel; integer images are scaled from 0-255 to 0-1.
         config: Optional ``{"wavelengths": [...], "n_orientations": int,
-            "method": "fft" | "spatial"}``. Defaults: wavelengths 4, 8, 16 px,
-            4 orientations, ``fft``.
+            "method": "fft" | "spatial", "normalize": bool}``. Defaults:
+            wavelengths 4, 8, 16 px, 4 orientations, ``fft``, ``normalize``
+            True. With ``normalize`` False the raw statistics are returned (on the
+            0-1 pixel scale), keeping the patch's contrast and, across color
+            channels, its per-channel energy; see
+            :func:`get_gabor_contrast_texture_feature_vector`.
         mask: Optional boolean array, same shape as ``channel``, selecting the
             pixels the statistics are taken over. Filtering always runs over the
             full channel.
@@ -462,6 +482,8 @@ def get_gabor_texture_feature_vector(
         selected = magnitude if mask is None else magnitude[mask]
         values.extend((selected.mean(), selected.std()))
     vector = np.asarray(values)
+    if not config.get("normalize", True):
+        return vector.astype(np.float32)
     norm = np.linalg.norm(vector)
     if norm == 0:
         return np.zeros(n_values, dtype=np.float32)
@@ -540,6 +562,139 @@ def get_gabor_hsv_texture_feature_vector(
     return np.concatenate(
         [get_gabor_texture_feature_vector(ch, config, mask=mask) for ch in channels]
     ).astype(np.float32, copy=False)
+
+
+#: Contrast-preserving Gabor bank (decided 2026-10-08, before any result): no
+#: per-channel normalization, so brightness contrast and per-channel color energy
+#: are kept (the normalized bank is blind to both); wavelengths 3, 6, 12 px reach
+#: the fine grain LTP's 1-px neighbors see and drop the 16-px filter, whose 55x55
+#: kernel mostly measured shading across a 64-px patch.
+GABOR_CONTRAST_CONFIG = {
+    "wavelengths": (3.0, 6.0, 12.0),
+    "n_orientations": GABOR_DEFAULT_N_ORIENTATIONS,
+    "normalize": False,
+}
+
+
+def get_gabor_contrast_texture_feature_vector(
+    channel: np.ndarray,
+    config: dict | None = None,
+    mask: np.ndarray | None = None,
+) -> np.ndarray:
+    """Contrast-preserving Gabor descriptor of one channel (feature ``gabor_contrast``).
+
+    :func:`get_gabor_texture_feature_vector` with :data:`GABOR_CONTRAST_CONFIG`
+    (entries of ``config`` override it): mean and std of each filter's response
+    magnitude, not normalized, so doubling the patch contrast doubles the vector.
+
+    Args:
+        channel: 2-D image channel; integer images are scaled from 0-255 to 0-1.
+        config: Optional overrides of :data:`GABOR_CONTRAST_CONFIG`.
+        mask: Optional boolean pixel selection, as for the normalized descriptor.
+
+    Returns:
+        ``2 * n_filters`` float32 values (24 with the default bank).
+    """
+    return get_gabor_texture_feature_vector(
+        channel, {**GABOR_CONTRAST_CONFIG, **(config or {})}, mask=mask
+    )
+
+
+def get_gabor_rgb_contrast_texture_feature_vector(
+    rgb_patch: np.ndarray,
+    config: dict | None = None,
+    mask: np.ndarray | None = None,
+) -> np.ndarray:
+    """Contrast-preserving Gabor descriptors of R, G, B (feature ``gabor_rgb_contrast``).
+
+    Args:
+        rgb_patch: ``(H, W, C)`` patch with ``C >= 3``; only R, G, B are used.
+        config: Optional overrides of :data:`GABOR_CONTRAST_CONFIG`.
+        mask: Optional ``(H, W)`` boolean pixel selection, shared by all channels.
+
+    Returns:
+        ``3 * 2 * n_filters`` float32 values, ordered R, G, B.
+    """
+    return get_gabor_rgb_texture_feature_vector(
+        rgb_patch, {**GABOR_CONTRAST_CONFIG, **(config or {})}, mask=mask
+    )
+
+
+#: Relative LTP threshold (feature ``ltp_rgb_rel``, decided 2026-10-08): each
+#: channel's threshold is this multiple of the channel's std over the patch's
+#: on-object pixels. 0.58 = 5 / 8.62, the median on-object grayscale std of the
+#: ambient Prelim A walks over both datasets, so a median-contrast patch keeps the
+#: absolute threshold 5 the other LTP features use.
+LTP_RELATIVE_THRESHOLD_SCALE = 0.58
+#: Floor on the relative threshold (gray levels), so a nearly flat patch does not
+#: turn 1-level quantization steps into codes (a neighbor counts as brighter when
+#: the difference is >= the threshold, hence 1.5 rather than 1).
+LTP_RELATIVE_THRESHOLD_FLOOR = 1.5
+
+
+def get_ltp_rgb_relative_texture_feature_vector(
+    rgb_patch: np.ndarray,
+    config,
+    mask: np.ndarray | None = None,
+) -> np.ndarray:
+    """Per-channel LTP with a contrast-relative threshold (feature ``ltp_rgb_rel``).
+
+    As :func:`get_ltp_rgb_texture_feature_vector`, except that each channel's
+    ternary threshold is ``scale * std`` of that channel over the selected pixels
+    (at least ``floor``) instead of a fixed number of gray levels. Scaling a
+    channel's contrast or brightness by a common factor then leaves its codes,
+    and hence the histogram, unchanged (above the floor): the feature describes
+    the *pattern* of brighter/darker neighbors, not the strength of the contrast.
+    It is the ablation separating LTP's pattern from its contrast information.
+
+    Args:
+        rgb_patch: Image patch of shape ``(H, W, C)`` with ``C >= 3``.
+        config: Texture-extraction config with a ``local_ternary_pattern`` entry
+            (its ``threshold`` is replaced per channel). Optional top-level keys
+            ``relative_threshold_scale`` and ``relative_threshold_floor`` override
+            :data:`LTP_RELATIVE_THRESHOLD_SCALE` and
+            :data:`LTP_RELATIVE_THRESHOLD_FLOOR`.
+        mask: Optional boolean ``(H, W)`` pixel selection for both the histogram
+            and the channel std; if it selects no pixel, the std is taken over the
+            whole patch.
+
+    Returns:
+        The concatenated per-channel texture histograms, ordered R, G, B.
+
+    Raises:
+        ValueError: If ``rgb_patch`` has fewer than three channels, or ``config``
+            is not a ``local_ternary_pattern`` config.
+    """
+    if rgb_patch.ndim != 3 or rgb_patch.shape[-1] < LTP_RGB_N_CHANNELS:
+        raise ValueError(
+            "`rgb_patch` must have shape (H, W, C) with at least "
+            f"{LTP_RGB_N_CHANNELS} color channels, got {rgb_patch.shape}."
+        )
+    ltp_config = config["texture_extraction"].get("local_ternary_pattern")
+    if ltp_config is None:
+        raise ValueError("`ltp_rgb_rel` needs a `local_ternary_pattern` config.")
+    scale = config.get("relative_threshold_scale", LTP_RELATIVE_THRESHOLD_SCALE)
+    floor = config.get("relative_threshold_floor", LTP_RELATIVE_THRESHOLD_FLOOR)
+
+    use_mask = mask is not None and np.any(mask)
+    channel_hists = []
+    for channel in range(LTP_RGB_N_CHANNELS):
+        values = rgb_patch[:, :, channel].astype(np.float64)
+        spread = float(values[mask].std() if use_mask else values.std())
+        channel_config = {
+            "texture_extraction": {
+                "local_ternary_pattern": {
+                    **ltp_config,
+                    "threshold": max(scale * spread, floor),
+                }
+            }
+        }
+        channel_hists.append(
+            get_ltp_texture_feature_vector(
+                rgb_patch[:, :, channel], channel_config, mask=mask
+            )
+        )
+    return np.concatenate(channel_hists).astype(np.float32, copy=False)
 
 def local_ternary_pattern_and_hist(
     gray_patch: np.ndarray,

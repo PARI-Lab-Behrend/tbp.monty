@@ -91,13 +91,21 @@ class DefaultFeatureEvidenceCalculator:
     # distance over the concatenation is exactly the root-mean-square of the
     # per-channel Hellinger distances, so the channels are already compared
     # independently and then pooled.
-    HISTOGRAM_FEATURES = frozenset({"ltp", "ltp_rgb", "ltp_hsv"})
-    # Gabor descriptors store one L2-normalized vector per channel back to back
-    # (gray; R/G/B; S*cos H, S*sin H, S, V). Each is scored as a single column: the
-    # Euclidean distance over the concatenation divided by sqrt(n_channels), i.e.
-    # the root-mean-square of the per-channel distances (in [0, 2]) -- the same
-    # pooling the Hellinger distance gives the per-channel LTP histograms.
-    VECTOR_FEATURE_CHANNELS = {"gabor": 1, "gabor_rgb": 3, "gabor_hsv": 4}
+    HISTOGRAM_FEATURES = frozenset({"ltp", "ltp_rgb", "ltp_hsv", "ltp_rgb_rel"})
+    # Gabor descriptors store one vector per channel back to back (gray; R/G/B;
+    # S*cos H, S*sin H, S, V). Each is scored as a single column: the Euclidean
+    # distance over the concatenation divided by sqrt(n_channels), i.e. the
+    # root-mean-square of the per-channel distances -- the same pooling the
+    # Hellinger distance gives the per-channel LTP histograms. The normalized
+    # features' per-channel distances lie in [0, 2]; the `_contrast` features are
+    # not normalized, so theirs are unbounded (tolerance calibrated per model).
+    VECTOR_FEATURE_CHANNELS = {
+        "gabor": 1,
+        "gabor_rgb": 3,
+        "gabor_hsv": 4,
+        "gabor_contrast": 1,
+        "gabor_rgb_contrast": 3,
+    }
     # Histogram features subject to the patch-intensity reliability gate below. Only
     # the grayscale `ltp` qualifies: the gate is defined in terms of the grayscale
     # patch statistics, which `ltp_rgb` and `ltp_hsv` do not report.

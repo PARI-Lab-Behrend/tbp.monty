@@ -39,7 +39,13 @@ class GaborFeatureEvidenceTest(unittest.TestCase):
         )
 
     def test_rms_of_per_channel_euclidean_distances(self):
-        for feature, n_channels in (("gabor", 1), ("gabor_rgb", 3), ("gabor_hsv", 4)):
+        for feature, n_channels in (
+            ("gabor", 1),
+            ("gabor_rgb", 3),
+            ("gabor_hsv", 4),
+            ("gabor_contrast", 1),
+            ("gabor_rgb_contrast", 3),
+        ):
             stored = unit_rows(self.rng, 6, n_channels)
             query = unit_rows(self.rng, 1, n_channels)[0]
             tolerance = 0.5
@@ -50,6 +56,15 @@ class GaborFeatureEvidenceTest(unittest.TestCase):
             rms = np.sqrt((per_channel**2).mean(axis=1))
             expected = np.clip(1.0 - rms / tolerance, 0.0, None)
             np.testing.assert_allclose(evidence, expected, atol=1e-9)
+
+    def test_ltp_rgb_rel_scored_like_ltp_rgb(self):
+        # Same histogram layout (3 x 20 bins), so the same Hellinger scoring.
+        stored = self.rng.random((5, 60))
+        query = self.rng.random(60)
+        np.testing.assert_allclose(
+            self._calculate("ltp_rgb_rel", stored, query, 0.3),
+            self._calculate("ltp_rgb", stored, query, 0.3),
+        )
 
     def test_identical_vector_gets_full_evidence(self):
         stored = unit_rows(self.rng, 3, 3)

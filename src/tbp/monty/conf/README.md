@@ -4,7 +4,7 @@ This folder contains Monty configurations.
 
 ## Experiments
 
-The `experiment` folder contains Monty experiment configurations. Most of these experiments are benchmarks and you can learn more about them at [Running Benchmarks](https://docs.thousandbrains.org/docs/running-benchmarks). The experiments in the `experiment/tutorial` folder are used in [Tutorials](https://docs.thousandbrains.org/docs/tutorials).
+The `experiment` folder contains Monty experiment configurations. Most of these experiments are benchmarks and you can learn more about them at [Running Benchmarks](https://docs.thousandbrains.org/docs/running-benchmarks). The experiments in the `experiment/tutorial` folder are used in [Tutorials](https://docs.thousandbrains.org/docs/tutorials). The experiments in the `experiment/journal` folder (and the learning modules in `monty/learning_module/journal`) belong to the color-LTP journal paper; see `docs/ltp/JOURNAL_EXPERIMENT_PLAN.md`. Run them as `experiment=journal/<name>`.
 
 ### Pretraining models
 

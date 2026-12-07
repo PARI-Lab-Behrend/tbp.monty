@@ -30,10 +30,14 @@ from tbp.monty.frameworks.models.motor_system_state import (
 from tbp.monty.frameworks.sensors import SensorID
 from tbp.monty.frameworks.utils.sensor_processing import (
     LTP_PIXEL_STATS_KEY,
+    TEXTURE_FEATURES,
+    get_gabor_contrast_texture_feature_vector,
     get_gabor_hsv_texture_feature_vector,
+    get_gabor_rgb_contrast_texture_feature_vector,
     get_gabor_rgb_texture_feature_vector,
     get_gabor_texture_feature_vector,
     get_ltp_hsv_texture_feature_vector,
+    get_ltp_rgb_relative_texture_feature_vector,
     get_ltp_rgb_texture_feature_vector,
     get_ltp_texture_feature_vector,
     log_sign,
@@ -142,9 +146,12 @@ class ObservationProcessor:
         "ltp",
         "ltp_rgb",
         "ltp_hsv",
+        "ltp_rgb_rel",
         "gabor",
         "gabor_rgb",
         "gabor_hsv",
+        "gabor_contrast",
+        "gabor_rgb_contrast",
         "pose_vectors",
         "principal_curvatures",
         "principal_curvatures_log",
@@ -202,8 +209,9 @@ class ObservationProcessor:
                 f"{feature} not part of {self.POSSIBLE_FEATURES}"
             )
         if (
-            "ltp" in features or "ltp_rgb" in features or "ltp_hsv" in features
-        ) and ltp_config is None:
+            any(f in features for f in ("ltp", "ltp_rgb", "ltp_hsv", "ltp_rgb_rel"))
+            and ltp_config is None
+        ):
             raise ValueError(
                 "`ltp`/`ltp_rgb`/`ltp_hsv` is in the requested features but no "
                 "`ltp_config` was provided. Pass an `ltp_config` describing the "
@@ -396,6 +404,13 @@ class ObservationProcessor:
             features["ltp_hsv"] = get_ltp_hsv_texture_feature_vector(
                 rgb_patch, self._ltp_config, mask=on_object_mask
             )
+        if "ltp_rgb_rel" in self._features:
+            # As ltp_rgb, but each channel's threshold scales with its contrast.
+            rgb_patch = rgba_feat[:, :, :3]
+            on_object_mask = (obs_3d[:, 3] > 0).reshape(rgb_patch.shape[:2])
+            features["ltp_rgb_rel"] = get_ltp_rgb_relative_texture_feature_vector(
+                rgb_patch, self._ltp_config, mask=on_object_mask
+            )
         # Gabor texture descriptors over the same on-object pixels as LTP.
         gabor_extractors = {
             "gabor": lambda rgb, mask: get_gabor_texture_feature_vector(
@@ -406,6 +421,16 @@ class ObservationProcessor:
             ),
             "gabor_hsv": lambda rgb, mask: get_gabor_hsv_texture_feature_vector(
                 rgb, self._gabor_config, mask=mask
+            ),
+            # Contrast-preserving bank (GABOR_CONTRAST_CONFIG); `gabor_config`
+            # configures only the normalized features above.
+            "gabor_contrast": lambda rgb, mask: (
+                get_gabor_contrast_texture_feature_vector(
+                    (rgb2gray(rgb) * 255.0).astype(np.uint8), mask=mask
+                )
+            ),
+            "gabor_rgb_contrast": lambda rgb, mask: (
+                get_gabor_rgb_contrast_texture_feature_vector(rgb, mask=mask)
             ),
         }
         for key, extract in gabor_extractors.items():
@@ -864,7 +889,7 @@ class FeatureChangeFilter(PerceptFilter):
                     )
                     return True
 
-            elif feature in ("ltp", "ltp_rgb", "ltp_hsv", "gabor", "gabor_rgb", "gabor_hsv"):
+            elif feature in TEXTURE_FEATURES:
                 pass
                 # Never use LTP (or Gabor) for FeatureChange SM, so as to ensure that its
                 # inclusion (or absense) does not modify the number of points

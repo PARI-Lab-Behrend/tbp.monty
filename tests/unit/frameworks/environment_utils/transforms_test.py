@@ -18,6 +18,7 @@ from hypothesis import strategies as st
 
 from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.environment_utils.transforms import (
+    AddNoiseToRGB,
     GaussianBlurRGB,
     GaussianSmoothing,
 )
@@ -244,3 +245,56 @@ class GaussianBlurRGBTest(unittest.TestCase):
         result_tv = total_variation(result_rgba[:, :, :3].astype(np.float32))
 
         self.assertLessEqual(result_tv, input_tv)
+
+
+class AddNoiseToRGBTest(unittest.TestCase):
+    @staticmethod
+    def _obs(rgba):
+        obs = Observations()
+        obs[AGENT_ID] = AgentObservations()
+        obs[AGENT_ID][SENSOR_ID] = SensorObservation({"rgba": rgba})
+        return obs
+
+    def test_invalid_args_raise(self):
+        with pytest.raises(ValueError, match="sigma must be non-negative"):
+            AddNoiseToRGB(agent_id=AGENT_ID, sigma=-1)
+        with pytest.raises(ValueError, match="sensor_ids must not be empty"):
+            AddNoiseToRGB(agent_id=AGENT_ID, sigma=1, sensor_ids=[])
+
+    def test_rgba_not_in_sensor_observations(self):
+        obs = Observations()
+        obs[AGENT_ID] = AgentObservations()
+        obs[AGENT_ID][SENSOR_ID] = SensorObservation()
+        with pytest.raises(KeyError, match="no 'rgba' key"):
+            AddNoiseToRGB(agent_id=AGENT_ID, sigma=3).call(
+                obs, rng=np.random.RandomState(0)
+            )
+
+    def test_noise_statistics_alpha_dtype_and_clipping(self):
+        rgba = np.full((128, 128, 4), 128, dtype=np.uint8)
+        rgba[:64, :, :3] = 0  # clipped half
+        rgba[:, :, 3] = 255
+        out = AddNoiseToRGB(agent_id=AGENT_ID, sigma=3).call(
+            self._obs(rgba.copy()), rng=np.random.RandomState(0)
+        )[AGENT_ID][SENSOR_ID]["rgba"]
+        self.assertEqual(out.dtype, np.uint8)
+        self.assertEqual(out.shape, rgba.shape)
+        np.testing.assert_array_equal(out[:, :, 3], rgba[:, :, 3])
+        diff = out[64:, :, :3].astype(float) - 128
+        self.assertAlmostEqual(diff.mean(), 0, delta=0.1)
+        self.assertAlmostEqual(diff.std(), 3, delta=0.15)
+        self.assertGreaterEqual(out[:64, :, :3].min(), 0)
+
+    def test_same_seed_same_noise_and_zero_sigma_is_identity(self):
+        rgba = np.random.RandomState(1).randint(0, 256, (32, 32, 4)).astype(np.uint8)
+        a, b = (
+            AddNoiseToRGB(agent_id=AGENT_ID, sigma=5).call(
+                self._obs(rgba.copy()), rng=np.random.RandomState(7)
+            )[AGENT_ID][SENSOR_ID]["rgba"]
+            for _ in range(2)
+        )
+        np.testing.assert_array_equal(a, b)
+        same = AddNoiseToRGB(agent_id=AGENT_ID, sigma=0).call(
+            self._obs(rgba.copy()), rng=np.random.RandomState(7)
+        )[AGENT_ID][SENSOR_ID]["rgba"]
+        np.testing.assert_array_equal(same, rgba)

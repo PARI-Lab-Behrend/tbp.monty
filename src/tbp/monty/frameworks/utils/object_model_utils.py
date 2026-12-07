@@ -13,6 +13,7 @@ import logging
 import numpy as np
 import torch
 
+from tbp.monty.frameworks.utils.sensor_processing import TEXTURE_FEATURES
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
     get_angle,
     get_right_hand_angle,
@@ -138,10 +139,7 @@ def already_in_list(
                         redundant_point = False
                         break
 
-                elif feature in {
-                    "distance", "ltp", "ltp_rgb", "ltp_hsv", "gabor", "gabor_rgb",
-                    "gabor_hsv",
-                }:
+                elif feature == "distance" or feature in TEXTURE_FEATURES:
                     pass
                     # Never use LTP (or Gabor) for redundancy checking, so as to ensure it
                     # does not modify the number of points in the graph when

@@ -108,3 +108,9 @@ if __name__ == "__main__":
         snapshots_dir=snapshots_root / "tutorial",
         generate_mujoco=args.mujoco,
     )
+    update_snapshots(
+        config_dir=conf_dir / "experiment" / "journal",
+        override_prefix="journal/",
+        snapshots_dir=snapshots_root / "journal",
+        generate_mujoco=args.mujoco,
+    )

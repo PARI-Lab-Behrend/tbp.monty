@@ -24,6 +24,7 @@ from tbp.monty.frameworks.models.motor_system_state import ProprioceptiveState
 from tbp.monty.frameworks.sensors import SensorID
 
 __all__ = [
+    "AddNoiseToRGB",
     "AddNoiseToRawDepthImage",
     "DepthTo3DLocations",
     "GaussianBlurRGB",
@@ -368,6 +369,82 @@ class GaussianBlurRGB(Transform):
                 [blurred_rgb, alpha_channel], axis=2
             )
 
+        return observations
+
+
+class AddNoiseToRGB(Transform):
+    """Add Gaussian pixel noise to the RGB channels of RGBA images.
+
+    Models camera noise before any feature extraction, so every color feature
+    (center-pixel hsv, texture histograms, filter banks) sees the same corrupted
+    pixels. Noisy values are rounded and clipped to [0, 255]; alpha is unchanged.
+    """
+
+    def __init__(
+        self,
+        agent_id: AgentID,
+        sigma: float,
+        sensor_ids: list[SensorID] | None = None,
+    ):
+        """Initialize the transform.
+
+        Args:
+            agent_id: Agent ID where the transform should be applied.
+            sigma: Standard deviation of the noise, in gray levels (0-255 scale).
+            sensor_ids: Optional list of sensor IDs to apply to. If None, applies
+                to all sensors of the agent.
+
+        Raises:
+            ValueError: If sigma is negative or sensor_ids is an empty list.
+        """
+        if sigma < 0:
+            raise ValueError(f"The sigma must be non-negative, got {sigma}.")
+        if sensor_ids is not None and len(sensor_ids) == 0:
+            raise ValueError("sensor_ids must not be empty; use None for all sensors")
+        self.agent_id = agent_id
+        self.sigma = sigma
+        self.sensor_ids = sensor_ids
+
+    def __call__(
+        self, observations: Observations, ctx: TransformContext
+    ) -> Observations:
+        return self.call(observations, rng=ctx.rng)
+
+    def call(
+        self, observations: Observations, rng: np.random.RandomState
+    ) -> Observations:
+        """Add Gaussian noise to the RGB channels.
+
+        Args:
+            observations: Observations to modify in place.
+            rng: Random number generator.
+
+        Returns:
+            Observations, same as input, with noisy RGB values.
+
+        Raises:
+            KeyError: If a sensor is not found in observations or has no 'rgba' key.
+        """
+        agent_obs = observations[self.agent_id]
+        sensors_to_process = (
+            self.sensor_ids if self.sensor_ids else list(agent_obs.keys())
+        )
+        for sensor_id in sensors_to_process:
+            if sensor_id not in agent_obs:
+                raise KeyError(
+                    f"Sensor '{sensor_id}' not found in observations for agent "
+                    f"'{self.agent_id}'"
+                )
+            if "rgba" not in agent_obs[sensor_id]:
+                raise KeyError(
+                    f"Sensor '{sensor_id}' has no 'rgba' key in observations"
+                )
+            rgba = agent_obs[sensor_id]["rgba"]
+            noise = rng.normal(0, self.sigma, rgba[:, :, :3].shape)
+            noisy_rgb = np.clip(np.rint(rgba[:, :, :3] + noise), 0, 255)
+            agent_obs[sensor_id]["rgba"] = np.concatenate(
+                [noisy_rgb.astype(rgba.dtype), rgba[:, :, 3:4]], axis=2
+            )
         return observations
 
 

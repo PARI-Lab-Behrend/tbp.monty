@@ -44,6 +44,10 @@ TUTORIALS = [
 ]
 TUTORIAL_SNAPSHOTS_DIR = EXPERIMENT_SNAPSHOTS_DIR / "tutorial"
 
+JOURNAL_DIR = EXPERIMENT_DIR / "journal"
+JOURNAL_EXPERIMENTS = [x.stem for x in JOURNAL_DIR.glob("*.yaml")]
+JOURNAL_SNAPSHOTS_DIR = EXPERIMENT_SNAPSHOTS_DIR / "journal"
+
 
 def _assert_config_matches_snapshot(
     current_config_yaml: str, snapshot_config_yaml: str, name: str
@@ -115,4 +119,33 @@ class TutorialTest(ParametrizedTestCase):
 
             _assert_config_matches_snapshot(
                 current_config_yaml, snapshot_config_yaml, tutorial
+            )
+
+
+class JournalTest(ParametrizedTestCase):
+    @parametrize(
+        "journal",
+        [param(t, id=t) for t in JOURNAL_EXPERIMENTS],
+    )
+    def test_journal(self, journal: str):
+        snapshot_path = JOURNAL_SNAPSHOTS_DIR / f"{journal}.yaml"
+        with hydra.initialize_config_dir(version_base=None, config_dir=str(HYDRA_ROOT)):
+            config = hydra.compose(
+                config_name="experiment", overrides=[f"experiment=journal/{journal}"]
+            )
+            # force resolving the config for any parsing errors
+            OmegaConf.to_object(config)
+            current_config_yaml = OmegaConf.to_yaml(config)
+
+            try:
+                snapshot_config_yaml = snapshot_path.read_text()
+            except FileNotFoundError:
+                pytest.fail(
+                    f"Missing snapshot file for '{journal}'\n"
+                    "For more information on how to create or update snapshots"
+                    ", please see the tests/conf/README.md file."
+                )
+
+            _assert_config_matches_snapshot(
+                current_config_yaml, snapshot_config_yaml, journal
             )
